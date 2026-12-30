@@ -100,7 +100,13 @@ class MainActivity : Activity() {
         } catch (_: Exception) { false }
     }
 
+    private fun isValidBackup(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        return try { JSONObject(text).has("workouts") } catch (_: Exception) { false }
+    }
+
     private fun saveBackupSafely(json: String): Boolean {
+        if (!isValidBackup(json)) return false
         val root = runFitRoot(false) ?: return false
         val backups = root.findFile("Backups")?.takeIf { it.isDirectory } ?: return false
         return try {
@@ -127,8 +133,10 @@ class MainActivity : Activity() {
     private fun loadBestBackup(): String {
         val root = runFitRoot(false) ?: return ""
         val backups = root.findFile("Backups") ?: return ""
-        return readText(backups.findFile("runfit-backup.json"))
-            ?: readText(backups.findFile("runfit-backup.previous.json")) ?: ""
+        val current = readText(backups.findFile("runfit-backup.json"))
+        if (isValidBackup(current)) return current ?: ""
+        val previous = readText(backups.findFile("runfit-backup.previous.json"))
+        return if (isValidBackup(previous)) previous ?: "" else ""
     }
 
     private inner class NativeBridge {
