@@ -259,7 +259,7 @@ function App() {
       if (!previous) { lastAcceptedPointRef.current = { point, timestamp }; setRouteCoordinates(prev => prev.length ? prev : [point]); return; }
       const deltaKm = getDistanceFromLatLonInKm(previous.point[1], previous.point[0], lat, lng);
       const deltaSeconds = Math.max(0.1, (timestamp - previous.timestamp) / 1000);
-      if (deltaKm < 0.002 || deltaKm > 0.1 || (deltaKm * 1000) / deltaSeconds > 12) return;
+      if (deltaKm < 0.001 || deltaKm > 0.15 || (deltaKm * 1000) / deltaSeconds > 15) return;
       lastAcceptedPointRef.current = { point, timestamp };
       setDistance(value => Number((value + deltaKm).toFixed(4)));
       setRouteCoordinates(prev => [...prev, point]);
@@ -504,7 +504,7 @@ function App() {
         const deltaKm = getDistanceFromLatLonInKm(previous.point[1], previous.point[0], latitude, longitude);
         const deltaSeconds = Math.max(0.1, (timestamp - previous.timestamp) / 1000);
         const speedMps = (deltaKm * 1000) / deltaSeconds;
-        if (deltaKm < 0.002 || deltaKm > 0.1 || speedMps > 12) return;
+        if (deltaKm < 0.001 || deltaKm > 0.15 || speedMps > 15) return;
         lastAcceptedPointRef.current = { point, timestamp };
         setDistance(value => Number((value + deltaKm).toFixed(4)));
         setRouteCoordinates(prev => [...prev, point]);
@@ -531,6 +531,7 @@ function App() {
       setAlertMessage("GPS is unavailable in this browser.");
       return;
     }
+    setAlertMessage("");
     setActiveRunType(mode);
     setRunning(true);
     setRunMode("Active");

@@ -32,8 +32,16 @@ class RunFitLocationService : Service() {
         if (intent?.action == ACTION_START) {
             startForeground(NOTIFICATION_ID, notification())
             try {
-                val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L)
-                    .setMinUpdateDistanceMeters(2f)
+                client.lastLocation.addOnSuccessListener { location ->
+                    if (location != null) {
+                        sendBroadcast(Intent(ACTION_LOCATION).setPackage(packageName)
+                            .putExtra("lat", location.latitude)
+                            .putExtra("lng", location.longitude)
+                            .putExtra("accuracy", location.accuracy))
+                    }
+                }
+                val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1500L)
+                    .setMinUpdateDistanceMeters(1f)
                     .build()
                 client.requestLocationUpdates(request, callback, mainLooper)
                     .addOnFailureListener { stopSelf() }
