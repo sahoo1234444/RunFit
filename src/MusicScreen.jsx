@@ -26,7 +26,7 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
   const [selected, setSelected] = useState("running");
   const [url, setUrl] = useState("");
   const [activeVideo, setActiveVideo] = useState("");
-  const [nowPlaying, setNowPlaying] = useState(null);
+  const [nowPlaying, setNowPlaying] = useState(() => { try { return JSON.parse(localStorage.getItem("runfit_music_now") || "null"); } catch { return null; } });
   const [playing, setPlaying] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => { localStorage.setItem(STORE_KEY, JSON.stringify(library)); }, [library]);
@@ -58,8 +58,8 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
   };
   const removeTrack = (id) => setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: p.tracks.filter(t => t.id !== id) } : p) }));
   const playTrack = (track) => {
-    if (track.type === "youtube") { setActiveVideo(track.videoId); setNowPlaying(track); setPlaying(true); return; }
-    setNowPlaying(track); setPlaying(true); onPlayLocal?.(track);
+    if (track.type === "youtube") { setActiveVideo(track.videoId); setNowPlaying(track); setPlaying(true); localStorage.setItem("runfit_music_now", JSON.stringify(track)); window.dispatchEvent(new CustomEvent("runfit-music-now-playing", { detail: track })); return; }
+    setNowPlaying(track); setPlaying(true); localStorage.setItem("runfit_music_now", JSON.stringify(track)); window.dispatchEvent(new CustomEvent("runfit-music-now-playing", { detail: track })); onPlayLocal?.(track);
   };
   return <section className="page music-page">
     <div className="music-hero"><div><div className="eyebrow light">YOUR SOUNDTRACK</div><h2>RunFit Music</h2><p>Build playlists for running and training. Local audio works offline and in the background.</p></div><Music2 size={76}/></div>
