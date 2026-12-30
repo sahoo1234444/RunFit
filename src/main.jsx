@@ -1218,6 +1218,7 @@ function App() {
             <div><b>Duration:</b> {fmt(viewingActivity.duration)}</div>
             {viewingActivity.type === "Run" && <div><b>Distance:</b> {viewingActivity.distance} km</div>}
             <div><b>Notes:</b> {viewingActivity.note}</div>
+            {viewingActivity.type === "Run" && <RouteReplay coordinates={viewingActivity.route || []}/ >}
           </div>
           <button className="primary full" style={{ marginTop: "15px", padding: "10px" }} onClick={() => setViewingActivity(null)}>Close</button>
         </div>
@@ -1253,6 +1254,59 @@ function App() {
 function Metric({ icon: Icon, label, value, sub }) {
   return <div className="metric"><Icon size={19}/><small>{label}</small><b>{value}</b><span>{sub}</span></div>;
 }
+
+function RouteReplay({ coordinates }) {
+  const [progress, setProgress] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const points = useMemo(() => {
+    if (!Array.isArray(coordinates) || coordinates.length < 2) return [];
+    const xs = coordinates.map(p => Number(p[0]));
+    const ys = coordinates.map(p => Number(p[1]));
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...ys), maxY = Math.max(...ys);
+    const spanX = Math.max(maxX - minX, 0.000001);
+    const spanY = Math.max(maxY - minY, 0.000001);
+    return coordinates.map(p => ({
+      x: 12 + ((Number(p[0]) - minX) / spanX) * 276,
+      y: 188 - ((Number(p[1]) - minY) / spanY) * 176
+    }));
+  }, [coordinates]);
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => {
+      setProgress(value => {
+        if (value >= 1) {
+          setPlaying(false);
+          return 1;
+        }
+        return Math.min(1, value + 0.01);
+      });
+    }, 100);
+    return () => clearInterval(id);
+  }, [playing]);
+  if (points.length < 2) return <p style={{ color: "#8a9a8d", fontSize: "12px" }}>No recorded GPS route is available for this activity.</p>;
+  const visibleCount = Math.max(2, Math.ceil(progress * (points.length - 1)) + 1);
+  const visible = points.slice(0, visibleCount);
+  const marker = visible[visible.length - 1];
+  const fullLine = points.map(p => p.x + "," + p.y).join(" ");
+  const playedLine = visible.map(p => p.x + "," + p.y).join(" ");
+  return (
+    <div style={{ marginTop: "14px", background: "#101812", border: "1px solid #2b3b32", borderRadius: "12px", padding: "10px" }}>
+      <b style={{ fontSize: "12px" }}>GPS Route Replay</b>
+      <svg viewBox="0 0 300 200" role="img" aria-label="Recorded GPS route replay" style={{ width: "100%", display: "block", marginTop: "8px", background: "#17221a", borderRadius: "8px" }}>
+        <polyline points={fullLine} fill="none" stroke="#46564b" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+        <polyline points={playedLine} fill="none" stroke="#bef264" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
+        <circle cx={marker.x} cy={marker.y} r="6" fill="#bef264" stroke="#0c110f" strokeWidth="2"/>
+      </svg>
+      <input aria-label="Route replay position" type="range" min="0" max="1" step="0.01" value={progress} onChange={e => { setPlaying(false); setProgress(Number(e.target.value)); }} style={{ width: "100%" }}/>
+      <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
+        <button className="secondary" onClick={() => { setProgress(0); setPlaying(false); }}>Replay</button>
+        <button className="primary" onClick={() => { if (progress >= 1) setProgress(0); setPlaying(value => !value); }}>{playing ? "Pause" : "Play"}</button>
+      </div>
+    </div>
+  );
+}
+
 function Stat({ label, value, date, tone }) {
   return <div className="stat-card"><small>{label}</small><strong className={tone}>{value}</strong><span>{date}</span></div>;
 }
