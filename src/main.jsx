@@ -629,17 +629,23 @@ function App() {
         return;
       }
       const durSecs = durationMins * 60;
+      const existingRun = editingActivityId ? workouts.find(w => w.id === editingActivityId) : null;
       const runItem = {
-        id: editingActivityId || ("run_m_" + Date.now()),
+        ...(existingRun || {}),
+        id: editingActivityId || ("run_m_" + (globalThis.crypto?.randomUUID?.() || Date.now())),
         date: selectedDate,
         type: "Run",
-        title: "Manual Run Entry",
+        title: existingRun?.title || "Manual Run Entry",
         distance: distNum,
         duration: durSecs,
         note: manualNote,
-        source: "Manual",
-        route: [],
-        splits: []
+        source: existingRun?.source || "Manual",
+        route: existingRun?.route || [],
+        splits: existingRun?.splits || [],
+        targetType: existingRun?.targetType ?? null,
+        targetValue: existingRun?.targetValue ?? null,
+        targetLabel: existingRun?.targetLabel ?? null,
+        targetReached: existingRun?.targetReached ?? false
       };
       if (editingActivityId) {
         setWorkouts(prev => prev.map(w => w.id === editingActivityId ? runItem : w));
@@ -1171,11 +1177,20 @@ function App() {
                 <button className="secondary" type="button" onClick={() => setGymExercises(prev => [...prev, { name: "", sets: [{ reps: 10, weight: 0 }] }])}>+ Add Exercise</button>
               </div>
               {gymExercises.map((exercise, index) => (
-                <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 65px 75px 30px", gap: "6px", alignItems: "center", background: "#131b17", padding: "8px", borderRadius: "8px" }}>
-                  <input aria-label={"Exercise " + (index + 1)} value={exercise.name} placeholder="Exercise name" onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} style={{ minWidth: 0, background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
-                  <input aria-label="Reps" type="number" min="0" value={exercise.sets?.[0]?.reps ?? 0} onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: [{ ...(item.sets?.[0] || {}), reps: Number(e.target.value) }] } : item))} style={{ width: "100%", background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
-                  <input aria-label="Weight in kg" type="number" min="0" step="0.5" value={exercise.sets?.[0]?.weight ?? 0} onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: [{ ...(item.sets?.[0] || {}), weight: Number(e.target.value) }] } : item))} style={{ width: "100%", background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
-                  <button className="map-ctrl-btn" type="button" aria-label="Remove exercise" onClick={() => setGymExercises(prev => prev.filter((_, i) => i !== index))}><Trash2 size={13}/></button>
+                <div key={index} style={{ background: "#131b17", padding: "9px", borderRadius: "8px", display: "flex", flexDirection: "column", gap: "7px" }}>
+                  <div style={{ display: "flex", gap: "7px" }}>
+                    <input aria-label={"Exercise " + (index + 1)} value={exercise.name} placeholder="Exercise name" onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} style={{ flex: 1, minWidth: 0, background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                    <button className="map-ctrl-btn" type="button" aria-label="Remove exercise" onClick={() => setGymExercises(prev => prev.filter((_, i) => i !== index))}><Trash2 size={13}/></button>
+                  </div>
+                  {(exercise.sets || []).map((set, setIndex) => (
+                    <div key={setIndex} style={{ display: "grid", gridTemplateColumns: "42px 1fr 1fr 28px", gap: "6px", alignItems: "center" }}>
+                      <small>Set {setIndex + 1}</small>
+                      <input aria-label={"Set " + (setIndex + 1) + " reps"} type="number" min="0" value={set.reps ?? 0} onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: item.sets.map((x, j) => j === setIndex ? { ...x, reps: Number(e.target.value) } : x) } : item))} style={{ width: "100%", background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                      <input aria-label={"Set " + (setIndex + 1) + " weight kg"} type="number" min="0" step="0.5" value={set.weight ?? 0} onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: item.sets.map((x, j) => j === setIndex ? { ...x, weight: Number(e.target.value) } : x) } : item))} style={{ width: "100%", background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                      <button className="map-ctrl-btn" type="button" aria-label="Remove set" onClick={() => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: item.sets.filter((_, j) => j !== setIndex) } : item))}><MinusCircle size={13}/></button>
+                    </div>
+                  ))}
+                  <button className="text-button" type="button" onClick={() => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: [...(item.sets || []), { reps: 10, weight: 0 }] } : item))}>+ Add set</button>
                 </div>
               ))}
             </div>
