@@ -19,6 +19,7 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -81,6 +82,12 @@ class MainActivity : Activity() {
         } ?: return null
         if (!root.isDirectory || !root.canRead() || !root.canWrite()) return null
         return root
+    }
+
+    private fun privateMusicRoot(create: Boolean): File? {
+        val folder = File(filesDir, "RunFit/Music")
+        if (create && !folder.exists() && !folder.mkdirs()) return null
+        return folder.takeIf { it.isDirectory }
     }
 
     private fun ensureChild(parent: DocumentFile, name: String): DocumentFile? {
@@ -178,21 +185,30 @@ class MainActivity : Activity() {
         @JavascriptInterface fun saveBackup(json: String): Boolean = saveBackupSafely(json)
         @JavascriptInterface fun loadBackup(): String = loadBestBackup()
         @JavascriptInterface fun createMusicFolder(name: String): Boolean {
-            val root = runFitRoot(true) ?: return false
-            val music = root.findFile("Music") ?: root.createDirectory("Music") ?: return false
             val safeName = name.trim().replace("/", "_").replace("\\", "_").replace(":", "_").take(64)
             if (safeName.isBlank()) return false
-            val existing = music.findFile(safeName)
-            return existing?.isDirectory ?: (music.createDirectory(safeName) != null)
+            val root = runFitRoot(true)
+            if (root != null) {
+                val music = root.findFile("Music") ?: root.createDirectory("Music") ?: return false
+                val existing = music.findFile(safeName)
+                return existing?.isDirectory ?: (music.createDirectory(safeName) != null)
+            }
+            val music = privateMusicRoot(true) ?: return false
+            val folder = File(music, safeName)
+            return folder.isDirectory || folder.mkdirs()
         }
         @JavascriptInterface fun saveMusicLibrary(json: String): Boolean {
-            val root = runFitRoot(false) ?: return false
-            val music = root.findFile("Music") ?: return false
-            return writeText(music, "library.json", json)
+            val root = runFitRoot(false)
+            val music = root?.findFile("Music")
+            if (music != null) return writeText(music, "library.json", json)
+            val folder = privateMusicRoot(true) ?: return false
+            return try { File(folder, "library.json").writeText(json, Charsets.UTF_8); File(folder, "library.json").readText(Charsets.UTF_8) == json } catch (_: Exception) { false }
         }
         @JavascriptInterface fun loadMusicLibrary(): String {
-            val root = runFitRoot(false) ?: return ""
-            return readText(root.findFile("Music")?.findFile("library.json")) ?: ""
+            val root = runFitRoot(false)
+            val shared = readText(root?.findFile("Music")?.findFile("library.json"))
+            if (!shared.isNullOrBlank()) return shared
+            return try { privateMusicRoot(false)?.let { File(it, "library.json").takeIf { file -> file.isFile }?.readText(Charsets.UTF_8) } ?: "" } catch (_: Exception) { "" }
         }
         @JavascriptInterface fun playLocalQueue(queueJson: String, startIndex: Int) {
             val intent = Intent(this@MainActivity, RunFitMusicService::class.java)
@@ -265,9 +281,11 @@ class MainActivity : Activity() {
             val subfolder = prefs.getString("music_import_folder", null)?.trim()?.takeIf { it.isNotEmpty() }
                 ?: if (category.equals("running", true)) "Running" else if (category.equals("workout", true)) "Workout" else "Playlists"
             val safeFolder = subfolder.replace("/", "_").replace("\\", "_").replace(":", "_").take(64)
-            val musicDir = musicRoot?.findFile(safeFolder) ?: musicRoot?.createDirectory(safeFolder)
-            if (musicDir == null) {
-                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-music-error',{detail:{message:'Set up RunFit storage before importing audio.'}}));", null)
+            val sharedMusicDir = musicRoot?.findFile(safeFolder) ?: musicRoot?.createDirectory(safeFolder)
+            val privateRoot = if (sharedMusicDir == null) privateMusicRoot(true) else null
+            val privateDir = if (privateRoot != null) File(privateRoot, safeFolder).apply { if (!exists()) mkdirs() } else null
+            if (sharedMusicDir == null && (privateDir == null || !privateDir.isDirectory)) {
+                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-music-error',{detail:{message:'Could not create the music folder on this device.'}}));", null)
                 return
             }
             val selectedUris = mutableListOf<Uri>()
@@ -279,17 +297,37 @@ class MainActivity : Activity() {
                     val displayName = queryDisplayName(source) ?: "audio_" + System.currentTimeMillis() + ".audio"
                     val mime = contentResolver.getType(source) ?: "audio/*"
                     val safeName = displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_")
-                    val uniqueName = uniqueFileName(musicDir, safeName)
-                    val target = musicDir.createFile(mime, uniqueName) ?: return@forEach
-                    val copiedBytes = contentResolver.openInputStream(source)?.use { input ->
-                        contentResolver.openOutputStream(target.uri, "w")?.use { output -> input.copyTo(output) }
-                    } ?: 0L
-                    if (copiedBytes <= 0L) { target.delete(); return@forEach }
-                    imported.put(JSONObject().put("id", target.uri.toString()).put("uri", target.uri.toString()).put("name", uniqueName).put("title", uniqueName).put("type", "local"))
+                    val uniqueName = if (sharedMusicDir != null) uniqueFileName(sharedMusicDir, safeName) else uniquePrivateFileName(privateDir!!, safeName)
+                    val targetUri: Uri
+                    val copiedBytes: Long
+                    if (sharedMusicDir != null) {
+                        val target = sharedMusicDir.createFile(mime, uniqueName) ?: return@forEach
+                        copiedBytes = contentResolver.openInputStream(source)?.use { input ->
+                            contentResolver.openOutputStream(target.uri, "w")?.use { output -> input.copyTo(output) }
+                        } ?: 0L
+                        if (copiedBytes <= 0L) { target.delete(); return@forEach }
+                        targetUri = target.uri
+                    } else {
+                        val target = File(privateDir!!, uniqueName)
+                        copiedBytes = contentResolver.openInputStream(source)?.use { input -> target.outputStream().use { output -> input.copyTo(output) } } ?: 0L
+                        if (copiedBytes <= 0L) { target.delete(); return@forEach }
+                        targetUri = Uri.fromFile(target)
+                    }
+                    imported.put(JSONObject().put("id", targetUri.toString()).put("uri", targetUri.toString()).put("name", uniqueName).put("title", uniqueName).put("type", "local"))
                 } catch (_: Exception) {}
             }
             web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-audio-imported',{detail:{tracks:" + imported.toString() + "}}));", null)
         }
+    }
+
+    private fun uniquePrivateFileName(folder: File, requested: String): String {
+        val dot = requested.lastIndexOf('.')
+        val base = if (dot > 0) requested.substring(0, dot) else requested
+        val ext = if (dot > 0) requested.substring(dot) else ""
+        var candidate = requested
+        var index = 1
+        while (File(folder, candidate).exists()) candidate = base + " (" + index++ + ")" + ext
+        return candidate
     }
 
     private fun uniqueFileName(folder: DocumentFile, requested: String): String {
