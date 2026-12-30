@@ -3,8 +3,8 @@
 **GPS Running & Fitness Tracker** — running, gym training, PET preparation, calendar consistency, and performance history.
 
 ## Project structure
-- `preview/`: responsive web preview for Google AI Studio and browser review.
-- `android/`: native Android application source will be developed here in Kotlin and Jetpack Compose.
+- `preview/`: browser preview synchronized with the current React implementation.
+- `android/`: native Android application source is not yet present; browser GPS cannot provide Android foreground/background tracking.
 
 ## Product requirements
 - Accurate GPS distance and monotonic-clock timing, with filtering and clear accuracy indicators.
@@ -21,4 +21,4 @@
 Open `preview/index.html` in a browser, or import this repository into Google AI Studio and use the `preview` directory as the web preview.
 
 ## Status
-The preview is an interactive product prototype. It is not yet the production GPS engine or native Android app. GPS accuracy and Android storage behaviour require device testing.
+The browser preview supports browser geolocation only. It is not a native Android app and cannot guarantee background GPS while the browser is suspended. Native Android foreground-service GPS, persistent SAF storage, and native MP4 export remain unimplemented and require a Kotlin/Jetpack Compose project. Browser route replay is available for recorded routes; no MP4 export is provided by the browser preview. All GPS results require real-device validation.
