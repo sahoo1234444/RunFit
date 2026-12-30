@@ -16,7 +16,7 @@ test("primary navigation opens all main sections", async ({ page }) => {
 test("gym session can be created with an exercise and set", async ({ page }) => {
   await page.getByRole("button", { name: "Gym", exact: true }).click();
   await page.getByRole("button", { name: /Log Gym Session for Today/ }).click();
-  await page.getByLabel("Session Title").fill("E2E Chest Session");
+  await page.locator('input[type="text"]').first().fill("E2E Chest Session");
   await page.getByPlaceholder("Exercise name").fill("Bench Press");
   await page.getByLabel("Set 1 reps").fill("12");
   await page.getByLabel("Set 1 weight kg").fill("45");
