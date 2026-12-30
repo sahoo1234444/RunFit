@@ -1,3 +1,4 @@
+import { calculateTargetStats, resetAlarmProgress, dueTimeThreshold, dueDistanceThresholds, validateGymSession } from "./domain.js";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { 
@@ -177,23 +178,7 @@ function App() {
   const mapRef = useRef(null);
   const markerRef = useRef(null);
 
-  const stats = useMemo(() => {
-    const targetKm = Number(historyTarget);
-    const attempts = workouts.filter(w =>
-      w.type === "Run" && w.source === "GPS" && w.targetType === "Distance" &&
-      w.targetReached === true && Math.abs(Number(w.targetValue) - targetKm) < 0.005
-    );
-    const valid = attempts.filter(w => Number.isFinite(Number(w.targetReachedDuration ?? w.duration)) && Number(w.targetReachedDuration ?? w.duration) > 0);
-    const times = valid.map(w => Number(w.targetReachedDuration ?? w.duration));
-    if (!times.length) return { fastest: 0, slowest: 0, average: 0, fastDate: "No attempts yet", slowDate: "No attempts yet", count: 0 };
-    const fastest = Math.min(...times), slowest = Math.max(...times);
-    return {
-      fastest, slowest, average: Math.round(times.reduce((a, b) => a + b, 0) / times.length),
-      fastDate: valid.find(w => Number(w.duration) === fastest)?.date || "",
-      slowDate: valid.find(w => Number(w.duration) === slowest)?.date || "",
-      count: valid.length
-    };
-  }, [workouts, historyTarget]);
+  const stats = useMemo(() => calculateTargetStats(workouts, Number(historyTarget)), [workouts, historyTarget]);
 
   const selectedWorkoutsForDate = workouts.filter(w => w.date === selectedDate);
   const dashboardStats = useMemo(() => {
@@ -361,14 +346,9 @@ function App() {
 
     alarms.filter(a => a.enabled && a.type === "Distance").forEach(alarm => {
       const intervalKm = Number(alarm.intervalKm) || 1.0;
-      let nextThreshold = (Number(alarm.lastTriggeredKm) || 0) + intervalKm;
-      let triggers = 0;
-      while (distance >= nextThreshold && triggers < 20) {
-        setAlarms(prev => prev.map(item => item.id === alarm.id ? { ...item, lastTriggeredKm: nextThreshold } : item));
-        triggerAlarmNotification("Distance Alarm: " + alarm.label + " passed (" + nextThreshold.toFixed(2) + " km)", alarm);
-        nextThreshold += intervalKm;
-        triggers += 1;
-      }
+      const due = dueDistanceThresholds(distance, intervalKm, alarm.lastTriggeredKm);
+      due.forEach(nextThreshold => triggerAlarmNotification("Distance Alarm: " + alarm.label + " passed (" + nextThreshold.toFixed(2) + " km)", alarm));
+      if (due.length) setAlarms(prev => prev.map(item => item.id === alarm.id ? { ...item, lastTriggeredKm: due[due.length - 1] } : item));
     });
 
     if (activeRunType === "Target" && !targetReached) {
@@ -499,7 +479,7 @@ function App() {
     setSplits([]);
     setTargetReached(false);
     setTargetReachedDuration(null);
-    setAlarms(prev => prev.map(alarm => ({ ...alarm, lastTriggered: 0, lastTriggeredKm: 0 })));
+    setAlarms(prev => resetAlarmProgress(prev));
     if (!startGpsWatch()) setRunning(false);
   };
 
