@@ -248,19 +248,30 @@ function App() {
 
   useEffect(() => {
     const onNativeLocation = (event) => {
-      const { lat, lng, accuracy, timestamp } = event.detail || {};
+      const receivedAt = Number(event.detail?.timestamp) || Date.now();
+      const { lat, lng, accuracy } = event.detail || {};
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      setCurrentLocation({ lat, lng, accuracy });
-      setGpsAccuracy(Math.round(accuracy || 0));
-      setGpsStatus(accuracy > 50 ? "GPS Signal Weak" : "GPS Ready");
-      if (!running || paused || accuracy > 50) return;
+      const measuredAccuracy = Number(accuracy) || 999;
+      setCurrentLocation({ lat, lng, accuracy: measuredAccuracy });
+      setGpsAccuracy(Math.round(measuredAccuracy));
+      setGpsStatus(measuredAccuracy > 35 ? "GPS Signal Weak" : "GPS Ready");
+      if (!running || paused || measuredAccuracy > 35) return;
       const point = [lng, lat];
       const previous = lastAcceptedPointRef.current;
-      if (!previous) { lastAcceptedPointRef.current = { point, timestamp }; setRouteCoordinates(prev => prev.length ? prev : [point]); return; }
+      if (!previous) {
+        lastAcceptedPointRef.current = { point, timestamp: receivedAt };
+        setRouteCoordinates(prev => prev.length ? prev : [point]);
+        return;
+      }
       const deltaKm = getDistanceFromLatLonInKm(previous.point[1], previous.point[0], lat, lng);
-      const deltaSeconds = Math.max(0.1, (timestamp - previous.timestamp) / 1000);
-      if (deltaKm < 0.001 || deltaKm > 0.15 || (deltaKm * 1000) / deltaSeconds > 15) return;
-      lastAcceptedPointRef.current = { point, timestamp };
+      const deltaSeconds = Math.max(0.1, (receivedAt - previous.timestamp) / 1000);
+      const deltaMeters = deltaKm * 1000;
+      // Ignore stationary GPS drift: require movement beyond both a fixed floor
+      // and the reported GPS uncertainty before adding distance to the workout.
+      const movementFloorMeters = Math.max(5, measuredAccuracy * 1.5);
+      const speedMps = deltaMeters / deltaSeconds;
+      if (deltaMeters < movementFloorMeters || deltaSeconds < 2 || deltaKm > 0.15 || speedMps > 8) return;
+      lastAcceptedPointRef.current = { point, timestamp: receivedAt };
       setDistance(value => Number((value + deltaKm).toFixed(4)));
       setRouteCoordinates(prev => [...prev, point]);
     };
@@ -280,7 +291,7 @@ function App() {
               'carto-dark': {
                 type: 'raster',
                 tiles: [
-                  'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png'
+                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
                 ],
                 tileSize: 256,
                 attribution: '&copy; OpenStreetMap contributors'
