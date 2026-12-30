@@ -288,16 +288,17 @@ function App() {
           style: {
             version: 8,
             sources: {
-              'carto-dark': {
+              'runfit-voyager': {
                 type: 'raster',
                 tiles: [
-                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+                  'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
                 ],
                 tileSize: 256,
-                attribution: '&copy; OpenStreetMap contributors'
+                maxzoom: 19,
+                attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
               }
             },
-            layers: [{ id: 'carto-dark-layer', type: 'raster', source: 'carto-dark', minzoom: 0, maxzoom: 19 }]
+            layers: [{ id: 'runfit-voyager-layer', type: 'raster', source: 'runfit-voyager', minzoom: 0, maxzoom: 19 }]
           },
           center: currentLocation ? [currentLocation.lng, currentLocation.lat] : [0, 0],
           zoom: currentLocation ? 15 : 2
@@ -310,9 +311,14 @@ function App() {
             data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } }
           });
           map.addLayer({
+            id: 'route-casing', type: 'line', source: 'route',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.95 }
+          });
+          map.addLayer({
             id: 'route-layer', type: 'line', source: 'route',
             layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: { 'line-color': '#bef264', 'line-width': 6, 'line-opacity': 0.9 }
+            paint: { 'line-color': '#1685e8', 'line-width': 5, 'line-opacity': 1 }
           });
         });
 
