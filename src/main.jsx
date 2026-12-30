@@ -617,48 +617,47 @@ function App() {
   const finishRun = () => {
     if (!running) return;
     if (watchIdRef.current !== null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
+      try { navigator.geolocation.clearWatch(watchIdRef.current); } catch (_) {}
       watchIdRef.current = null;
     }
-    window.RunFitNative?.stopTracking?.();
+    try { window.RunFitNative?.stopTracking?.(); } catch (_) {}
     if (elapsedStartedAtRef.current !== null) {
       elapsedBaseRef.current += Math.floor((performance.now() - elapsedStartedAtRef.current) / 1000);
       elapsedStartedAtRef.current = null;
     }
     const finalDuration = elapsedBaseRef.current;
-    if (routeCoordinates.length < 2 || distance <= 0) {
-      setRunning(false);
-      setPaused(false);
-      setRunMode("Landing");
-      setAlertMessage("No valid GPS distance was recorded. This run was not saved. Use Manual Run Entry to record a manual workout.");
-      return;
-    }
-    setRunning(false);
-    setPaused(false);
-    setRunMode("Landing");
     const isTargetRun = activeRunType === "Target";
+    const hasGpsDistance = routeCoordinates.length >= 2 && distance > 0;
     const titleStr = isTargetRun ? "Target Run (" + activeTargetDetails.label + ")" : "Normal Free Run";
     const newWorkout = {
       id: "run_" + (globalThis.crypto?.randomUUID?.() || (Date.now() + "_" + Math.random().toString(36).slice(2))),
       date: dateKey(new Date()),
       type: "Run",
       title: titleStr,
-      distance,
+      distance: hasGpsDistance ? distance : 0,
       duration: finalDuration,
-      note: "GPS Run · " + splits.length + " splits",
-      source: "GPS",
-      route: routeCoordinates,
-      splits,
+      note: hasGpsDistance ? "GPS Run · " + splits.length + " splits" : "Timed run · GPS distance unavailable",
+      source: hasGpsDistance ? "GPS" : "Timer",
+      route: hasGpsDistance ? routeCoordinates : [],
+      splits: hasGpsDistance ? splits : [],
       targetType: isTargetRun ? activeTargetDetails.type : null,
       targetValue: isTargetRun ? activeTargetDetails.value : null,
       targetLabel: isTargetRun ? activeTargetDetails.label : null,
       targetReached: isTargetRun && targetReached,
       targetReachedDuration: isTargetRun && targetReached ? targetReachedDuration : null
     };
-    setWorkouts(prev => [newWorkout, ...prev]);
-    setSelectedDate(newWorkout.date);
-    setCompletedWorkout(newWorkout);
-    setShowResultModal(true);
+    setRunning(false);
+    setPaused(false);
+    setRunMode("Landing");
+    if (finalDuration > 0) {
+      setWorkouts(prev => [newWorkout, ...prev]);
+      setSelectedDate(newWorkout.date);
+      setCompletedWorkout(newWorkout);
+      setShowResultModal(true);
+      setAlertMessage(hasGpsDistance ? "" : "Run saved with duration. GPS distance was unavailable, so distance and route remain zero/empty.");
+    } else {
+      setAlertMessage("Run ended before the timer recorded any duration; nothing was saved.");
+    }
     setWizardStep(1);
     elapsedBaseRef.current = 0;
     lastAcceptedPointRef.current = null;
@@ -851,8 +850,8 @@ function App() {
         </div>
         <div className="section-heading"><div><div className="eyebrow">QUICK ACCESS</div><h3>Choose your activity</h3></div><span>Pick a card to get started</span></div>
         <div className="action-card-grid">
-          <button className="action-card action-run" onClick={() => { setTab("Run"); setRunMode("Landing"); setActiveRunType("Normal"); }}>
-            <span className="action-icon"><Footprints size={27}/></span><span className="action-copy"><b>Start Run</b><small>Start a GPS-tracked free run</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
+          <button className="action-card action-run" onClick={() => { setTab("Run"); startNormalRun("Normal"); }}>
+            <span className="action-icon"><Footprints size={27}/></span><span className="action-copy"><b>Start Run</b><small>Start tracking immediately</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
           </button>
           <button className="action-card action-target" onClick={() => { setTab("Run"); setRunMode("Wizard"); setActiveRunType("Target"); setWizardStep(1); }}>
             <span className="action-icon"><Target size={27}/></span><span className="action-copy"><b>Target Run</b><small>Set a distance or time goal</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
@@ -867,6 +866,11 @@ function App() {
             <span className="action-icon"><History size={27}/></span><span className="action-copy"><b>History & Stats</b><small>Review progress and past workouts</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
           </button>
         </div>
+        <button className="dashboard-music-launch" onClick={() => setTab("Music")}>
+          <span className="dashboard-music-icon"><Music2 size={25}/></span>
+          <span><b>Music Player</b><small>Open your workout playlists and local music</small></span>
+          <ArrowRight size={20}/>
+        </button>
         <div className="section-heading stats-heading"><div><div className="eyebrow">TRAINING SNAPSHOT</div><h3>Your weekly progress</h3></div></div>
         <div className="metric-grid">
           <Metric icon={Footprints} label="This week" value={dashboardStats.distanceKm.toFixed(2) + " km"} sub="Recorded running distance"/>
