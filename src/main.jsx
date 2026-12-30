@@ -91,6 +91,7 @@ function App() {
 
   // RUNNING SCREEN MODE: "Landing", "Wizard", "Active"
   const [runMode, setRunMode] = useState("Landing");
+  const [activeRunType, setActiveRunType] = useState("Normal");
 
   // 3-Step Target Run Wizard State
   const [wizardStep, setWizardStep] = useState(1);
@@ -149,6 +150,9 @@ function App() {
 
   const watchIdRef = useRef(null);
   const timerRef = useRef(null);
+  const lastAcceptedPointRef = useRef(null);
+  const elapsedBaseRef = useRef(0);
+  const elapsedStartedAtRef = useRef(null);
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
@@ -320,7 +324,7 @@ function App() {
       }
     });
 
-    if (runMode === "Wizard" && !targetReached) {
+    if (activeRunType === "Target" && !targetReached) {
       if (activeTargetDetails.type === "Distance" && distance >= activeTargetDetails.value) {
         setTargetReached(true);
         triggerAlarmNotification(`Target Reached! ${activeTargetDetails.label} completed successfully!`, { speech: true, vibration: true });
@@ -329,7 +333,7 @@ function App() {
         triggerAlarmNotification(`Target Reached! Time goal of ${activeTargetDetails.label} completed!`, { speech: true, vibration: true });
       }
     }
-  }, [distance, elapsed, running, paused, runMode, activeTargetDetails, targetReached, splits, alarms]);
+  }, [distance, elapsed, running, paused, activeRunType, activeTargetDetails, targetReached, splits, alarms]);
 
   const triggerAlarmNotification = (msg, alarmSettings = { speech: true, vibration: true }) => {
     setAlertMessage(msg);
@@ -378,103 +382,145 @@ function App() {
     );
   };
 
-  // START NORMAL RUN
-  const startNormalRun = () => {
+  // Start/restart only the location watcher. Resume never resets workout state.
+  const startGpsWatch = () => {
     if (!navigator.geolocation) {
       setGpsStatus("Location Services Disabled");
+      setAlertMessage("GPS is unavailable in this browser. Use a secure HTTPS page.");
+      return false;
+    }
+    if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
+    setGpsStatus("Waiting for GPS Fix");
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        const timestamp = Number(position.timestamp) || Date.now();
+        setGpsAccuracy(Math.round(accuracy));
+        setGpsStatus(accuracy > 50 ? "GPS Signal Weak" : "GPS Ready");
+        setCurrentLocation({ lng: longitude, lat: latitude, accuracy });
+        if (accuracy > 50) return;
+        const point = [longitude, latitude];
+        const previous = lastAcceptedPointRef.current;
+        if (!previous) {
+          lastAcceptedPointRef.current = { point, timestamp };
+          setRouteCoordinates(prev => prev.length ? prev : [point]);
+          return;
+        }
+        const deltaKm = getDistanceFromLatLonInKm(previous.point[1], previous.point[0], latitude, longitude);
+        const deltaSeconds = Math.max(0.1, (timestamp - previous.timestamp) / 1000);
+        const speedMps = (deltaKm * 1000) / deltaSeconds;
+        if (deltaKm < 0.002 || deltaKm > 0.1 || speedMps > 12) return;
+        lastAcceptedPointRef.current = { point, timestamp };
+        setDistance(value => Number((value + deltaKm).toFixed(4)));
+        setRouteCoordinates(prev => [...prev, point]);
+      },
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED) setGpsStatus("Permission Denied");
+        else if (error.code === error.POSITION_UNAVAILABLE) setGpsStatus("Location Services Disabled");
+        else setGpsStatus("Waiting for GPS Fix");
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+    );
+    return true;
+  };
+
+  const startNormalRun = (mode = "Normal") => {
+    if (!navigator.geolocation) {
+      setGpsStatus("Location Services Disabled");
+      setAlertMessage("GPS is unavailable in this browser.");
       return;
     }
-
+    setActiveRunType(mode);
     setRunning(true);
     setRunMode("Active");
     setPaused(false);
     setElapsed(0);
+    elapsedBaseRef.current = 0;
+    elapsedStartedAtRef.current = Date.now();
     setDistance(0);
     setRouteCoordinates([]);
+    lastAcceptedPointRef.current = null;
     setSplits([]);
     setTargetReached(false);
-    setGpsStatus("Waiting for GPS Fix");
-
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (position) => {
-        const { latitude, longitude, accuracy } = position.coords;
-        setGpsAccuracy(Math.round(accuracy));
-        if (accuracy > 50) {
-          setGpsStatus("GPS Signal Weak");
-        } else {
-          setGpsStatus("GPS Ready");
-        }
-        const newPoint = [longitude, latitude];
-        setCurrentLocation({ lng: longitude, lat: latitude, accuracy });
-        setRouteCoordinates(prev => {
-          if (prev.length === 0) return [newPoint];
-          const last = prev[prev.length - 1];
-          const distDelta = getDistanceFromLatLonInKm(last[1], last[0], latitude, longitude);
-          if (distDelta > 0.001 && distDelta < 0.2 && accuracy < 60) {
-            setDistance(d => Number((d + distDelta).toFixed(3)));
-            return [...prev, newPoint];
-          }
-          return prev;
-        });
-      },
-      (error) => {
-        if (error.code === error.PERMISSION_DENIED) {
-          setGpsStatus("Permission Denied");
-        } else if (error.code === error.POSITION_UNAVAILABLE) {
-          setGpsStatus("Location Services Disabled");
-        } else {
-          setGpsStatus("Waiting for GPS Fix");
-        }
-      },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
-    );
+    if (!startGpsWatch()) setRunning(false);
   };
 
   const confirmAndStartTargetRun = () => {
-    startNormalRun();
+    if (!Number.isFinite(activeTargetDetails.value) || activeTargetDetails.value <= 0) {
+      setAlertMessage("Enter a target greater than zero before starting.");
+      return;
+    }
+    startNormalRun("Target");
   };
 
   const pauseRun = () => {
+    if (!running || paused) return;
+    if (elapsedStartedAtRef.current !== null) {
+      elapsedBaseRef.current += Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+      setElapsed(elapsedBaseRef.current);
+      elapsedStartedAtRef.current = null;
+    }
     setPaused(true);
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    lastAcceptedPointRef.current = null;
   };
 
   const resumeRun = () => {
+    if (!running || !paused) return;
+    if (!startGpsWatch()) return;
+    elapsedStartedAtRef.current = Date.now();
     setPaused(false);
-    startNormalRun();
   };
 
   const finishRun = () => {
+    if (!running) return;
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    if (elapsedStartedAtRef.current !== null) {
+      elapsedBaseRef.current += Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+      elapsedStartedAtRef.current = null;
+    }
+    const finalDuration = elapsedBaseRef.current;
+    if (routeCoordinates.length < 2 || distance <= 0) {
+      setRunning(false);
+      setPaused(false);
+      setRunMode("Landing");
+      setAlertMessage("No valid GPS distance was recorded. This run was not saved. Use Manual Run Entry to record a manual workout.");
+      return;
+    }
     setRunning(false);
     setPaused(false);
     setRunMode("Landing");
-
-    const titleStr = runMode === "Wizard" ? `Target Run (${activeTargetDetails.label})` : "Normal Free Run";
+    const isTargetRun = activeRunType === "Target";
+    const titleStr = isTargetRun ? "Target Run (" + activeTargetDetails.label + ")" : "Normal Free Run";
     const newWorkout = {
-      id: "run_" + Date.now(),
-      date: dateKey(today),
+      id: "run_" + (globalThis.crypto?.randomUUID?.() || (Date.now() + "_" + Math.random().toString(36).slice(2))),
+      date: dateKey(new Date()),
       type: "Run",
       title: titleStr,
-      distance: distance > 0 ? distance : 1.6,
-      duration: elapsed > 0 ? elapsed : 450,
-      note: `GPS Run · ${splits.length} splits · Alarms active`,
+      distance,
+      duration: finalDuration,
+      note: "GPS Run · " + splits.length + " splits",
       source: "GPS",
-      route: routeCoordinates.length > 0 ? routeCoordinates : [[77.2090, 28.6139], [77.2110, 28.6159]],
-      splits: splits
+      route: routeCoordinates,
+      splits,
+      targetType: isTargetRun ? activeTargetDetails.type : null,
+      targetValue: isTargetRun ? activeTargetDetails.value : null,
+      targetLabel: isTargetRun ? activeTargetDetails.label : null,
+      targetReached: isTargetRun && targetReached
     };
-
     setWorkouts(prev => [newWorkout, ...prev]);
-    setSelectedDate(dateKey(today));
+    setSelectedDate(newWorkout.date);
     setCompletedWorkout(newWorkout);
     setShowResultModal(true);
     setWizardStep(1);
+    elapsedBaseRef.current = 0;
+    lastAcceptedPointRef.current = null;
   };
 
   // Alarm management helpers
