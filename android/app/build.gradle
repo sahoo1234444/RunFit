@@ -32,6 +32,8 @@ android {
                 storePassword storePass
                 keyAlias keyAliasValue
                 keyPassword keyPass
+            } else {
+                throw new GradleException("Release signing is not configured. Supply ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD.")
             }
         }
     }
