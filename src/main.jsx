@@ -873,7 +873,13 @@ function App() {
 
                 <div style={{ display: "flex", justifyContent: "space-between", marginTop: "10px" }}>
                   <button className="secondary" onClick={() => setRunMode("Landing")}><ArrowLeft size={16}/> Back to Options</button>
-                  <button className="primary" onClick={() => setWizardStep(2)}>Next <ArrowRight size={16}/></button>
+                  <button className="primary" onClick={() => {
+                    if (!Number.isFinite(activeTargetDetails.value) || activeTargetDetails.value <= 0) {
+                      setAlertMessage("Enter a target greater than zero.");
+                      return;
+                    }
+                    setWizardStep(2);
+                  }}>Next <ArrowRight size={16}/></button>
                 </div>
               </div>
             )}
@@ -977,7 +983,7 @@ function App() {
 
               <div className="run-controls-card">
                 <div className="eyebrow">ACTIVE WORKOUT CONTROLS</div>
-                <h3>{paused ? "Workout Paused" : (runMode === "Wizard" ? `Target: ${activeTargetDetails.label}` : "Normal Free Run")}</h3>
+                <h3>{paused ? "Workout Paused" : (activeRunType === "Target" ? `Target: ${activeTargetDetails.label}` : "Normal Free Run")}</h3>
                 <div className="run-action-row">
                   {!paused ? (
                     <button className="secondary" style={{ flex: 1 }} onClick={pauseRun}>
@@ -998,7 +1004,7 @@ function App() {
             <div className="run-sidebar-col">
               <div className="target-card">
                 <div className="eyebrow">MODE & ALARMS</div>
-                <h3>{runMode === "Wizard" ? activeTargetDetails.label : "Normal Run"}</h3>
+                <h3>{activeRunType === "Target" ? activeTargetDetails.label : "Normal Run"}</h3>
                 <div className="splits-list" style={{ marginTop: "12px" }}>
                   {alarms.filter(a => a.enabled).map(a => (
                     <div key={a.id} className="split-item">
