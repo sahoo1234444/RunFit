@@ -57,17 +57,67 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
     setLibrary(prev => ({ ...prev, playlists: [...prev.playlists, { id, name, tracks: [] }] }));
     setSelected(id); setPlaylistName("");
   };
-  const addYoutube = () => {
+  const addYoutube = async () => {
     const parsed = parseYouTubeLink(url);
     if (!parsed) { setNotice("Valid YouTube video or playlist link paste करें."); return; }
-    const track = parsed.type === "youtube_playlist"
-      ? { id: "ytpl_" + Date.now(), type: "youtube_playlist", playlistId: parsed.playlistId, title: "YouTube playlist " + parsed.playlistId, url: url.trim() }
-      : { id: "yt_" + Date.now(), type: "youtube", videoId: parsed.videoId, playlistId: parsed.playlistId, title: "YouTube video " + parsed.videoId, url: url.trim() };
-    if (track.type === "youtube") { setActiveVideo(track.videoId); setActivePlaylist(track.playlistId || ""); }
-    else { setActiveVideo(""); setActivePlaylist(track.playlistId); }
+    const sourceUrl = url.trim();
+    if (parsed.type === "youtube_playlist") {
+      const apiKey = import.meta.env.VITE_YOUTUBE_API_KEY;
+      if (!apiKey) {
+        const fallback = { id: "ytpl_" + Date.now(), type: "youtube_playlist", playlistId: parsed.playlistId, title: "YouTube playlist " + parsed.playlistId, url: sourceUrl };
+        setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...p.tracks, fallback] } : p) }));
+        setActiveVideo(""); setActivePlaylist(parsed.playlistId); setUrl("");
+        setNotice("API key is not configured in this build. Playlist opened in the embedded player only.");
+        return;
+      }
+      setNotice("Fetching videos from YouTube playlist…");
+      try {
+        const items = [];
+        let pageToken = "";
+        do {
+          const endpoint = new URL("https://www.googleapis.com/youtube/v3/playlistItems");
+          endpoint.searchParams.set("part", "snippet,contentDetails");
+          endpoint.searchParams.set("maxResults", "50");
+          endpoint.searchParams.set("playlistId", parsed.playlistId);
+          endpoint.searchParams.set("key", apiKey);
+          if (pageToken) endpoint.searchParams.set("pageToken", pageToken);
+          const response = await fetch(endpoint.toString());
+          const payload = await response.json();
+          if (!response.ok || payload.error) {
+            const reason = payload.error?.errors?.[0]?.reason || payload.error?.message || "HTTP " + response.status;
+            throw new Error(reason);
+          }
+          for (const item of payload.items || []) {
+            const videoId = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
+            if (!videoId) continue;
+            const thumbnails = item.snippet?.thumbnails || {};
+            const thumbnail = thumbnails.high?.url || thumbnails.medium?.url || thumbnails.default?.url || "";
+            items.push({
+              id: "yt_" + videoId + "_" + items.length,
+              type: "youtube",
+              videoId,
+              playlistId: parsed.playlistId,
+              title: item.snippet?.title || "YouTube video " + videoId,
+              thumbnail,
+              url: "https://www.youtube.com/watch?v=" + videoId + "&list=" + parsed.playlistId
+            });
+          }
+          pageToken = payload.nextPageToken || "";
+        } while (pageToken);
+        if (!items.length) throw new Error("No public videos were returned. The playlist may be private, unavailable, or empty.");
+        setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...p.tracks, ...items] } : p) }));
+        setActiveVideo(items[0].videoId); setActivePlaylist(parsed.playlistId); setUrl("");
+        setNotice(items.length + " YouTube video(s) imported from the playlist.");
+      } catch (error) {
+        setNotice("YouTube playlist could not be fetched: " + (error?.message || "Unknown API error") + ". Check API enablement, key restrictions and quota.");
+      }
+      return;
+    }
+    const track = { id: "yt_" + Date.now(), type: "youtube", videoId: parsed.videoId, playlistId: parsed.playlistId, title: "YouTube video " + parsed.videoId, url: sourceUrl };
+    setActiveVideo(track.videoId); setActivePlaylist(track.playlistId || "");
     setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...p.tracks, track] } : p) }));
     setUrl("");
-    setNotice(track.type === "youtube_playlist" ? "YouTube playlist added. Open it in the visible player." : "YouTube video added.");
+    setNotice("YouTube video added.");
   };
   const removeTrack = (id) => setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: p.tracks.filter(t => t.id !== id) } : p) }));
   const playTrack = (track) => {
