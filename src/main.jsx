@@ -534,7 +534,7 @@ function App() {
     if (!startGpsWatch()) {
       setRunning(false);
       setRunMode("Landing");
-      if (window.RunFitNative?.startTracking && gpsStatus === "Permission Denied") {
+      if (window.RunFitNative?.startTracking) {
         gpsStartPendingRef.current = true;
         pendingRunModeRef.current = mode;
         setAlertMessage("Grant location permission. RunFit will start tracking automatically when permission is approved.");
