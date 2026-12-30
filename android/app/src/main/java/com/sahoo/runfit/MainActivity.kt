@@ -238,10 +238,10 @@ class MainActivity : Activity() {
                     val safeName = displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_")
                     val uniqueName = uniqueFileName(musicDir, safeName)
                     val target = musicDir.createFile(mime, uniqueName) ?: return@forEach
-                    contentResolver.openInputStream(source)?.use { input ->
+                    val copiedBytes = contentResolver.openInputStream(source)?.use { input ->
                         contentResolver.openOutputStream(target.uri, "w")?.use { output -> input.copyTo(output) }
-                    } ?: run { target.delete(); return@forEach }
-                    if (target.length() <= 0L) { target.delete(); return@forEach }
+                    } ?: 0L
+                    if (copiedBytes <= 0L) { target.delete(); return@forEach }
                     imported.put(JSONObject().put("id", target.uri.toString()).put("uri", target.uri.toString()).put("name", uniqueName).put("title", uniqueName).put("type", "local"))
                 } catch (_: Exception) {}
             }
