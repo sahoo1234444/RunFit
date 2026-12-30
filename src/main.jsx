@@ -11,7 +11,10 @@ import * as maplibregl from "maplibre-gl";
 import "./style.css";
 
 const today = new Date();
-const dateKey = (d) => d.toISOString().slice(0, 10);
+const dateKey = (d) => {
+  const date = d instanceof Date ? d : new Date(d);
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+};
 
 const initialWorkouts = [
   { 
@@ -75,22 +78,32 @@ function App() {
   const [workouts, setWorkouts] = useState(() => {
     try {
       const saved = localStorage.getItem("runfit_workouts");
-      return saved ? JSON.parse(saved) : initialWorkouts;
+      const value = saved ? JSON.parse(saved) : [];
+      return Array.isArray(value) ? value : [];
     } catch (e) {
-      return initialWorkouts;
+      console.error("Unable to load saved RunFit workouts", e);
+      return [];
     }
   });
 
+  const [storageError, setStorageError] = useState("");
   useEffect(() => {
     try {
       localStorage.setItem("runfit_workouts", JSON.stringify(workouts));
-    } catch (e) {}
+      setStorageError("");
+    } catch (e) {
+      console.error("Unable to save RunFit workouts", e);
+      setStorageError("Workout storage is unavailable or full. Your latest changes may not persist.");
+    }
   }, [workouts]);
 
-  const [selectedDate, setSelectedDate] = useState("2026-12-29");
+  const [selectedDate, setSelectedDate] = useState(dateKey(new Date()));
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [historyTarget, setHistoryTarget] = useState("1.6");
 
   // RUNNING SCREEN MODE: "Landing", "Wizard", "Active"
   const [runMode, setRunMode] = useState("Landing");
+  const [activeRunType, setActiveRunType] = useState("Normal");
 
   // 3-Step Target Run Wizard State
   const [wizardStep, setWizardStep] = useState(1);
@@ -121,7 +134,8 @@ function App() {
   const [currentLocation, setCurrentLocation] = useState(null);
   const [gpsStatus, setGpsStatus] = useState("Waiting for GPS Fix"); // Permission Denied, Location Services Disabled, Waiting for GPS Fix, GPS Signal Weak, GPS Ready
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
-  const [mapTileStatus, setMapTileStatus] = useState("Loaded");
+  const [mapTileStatus, setMapTileStatus] = useState("Waiting");
+  const [mapRetryKey, setMapRetryKey] = useState(0);
   const [followUser, setFollowUser] = useState(true);
   const [splits, setSplits] = useState([]);
   const [targetReached, setTargetReached] = useState(false);
@@ -149,29 +163,40 @@ function App() {
 
   const watchIdRef = useRef(null);
   const timerRef = useRef(null);
+  const lastAcceptedPointRef = useRef(null);
+  const elapsedBaseRef = useRef(0);
+  const elapsedStartedAtRef = useRef(null);
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
 
   const stats = useMemo(() => {
-    const times = sampleAttempts.map(x => x.seconds);
+    const targetKm = Number(historyTarget);
+    const attempts = workouts.filter(w =>
+      w.type === "Run" && w.source === "GPS" && w.targetType === "Distance" &&
+      w.targetReached === true && Math.abs(Number(w.targetValue) - targetKm) < 0.005
+    );
+    const valid = attempts.filter(w => Number.isFinite(Number(w.duration)) && Number(w.duration) > 0);
+    const times = valid.map(w => Number(w.duration));
+    if (!times.length) return { fastest: 0, slowest: 0, average: 0, fastDate: "No attempts yet", slowDate: "No attempts yet", count: 0 };
     const fastest = Math.min(...times), slowest = Math.max(...times);
     return {
       fastest, slowest, average: Math.round(times.reduce((a, b) => a + b, 0) / times.length),
-      fastDate: sampleAttempts.find(x => x.seconds === fastest)?.date || "",
-      slowDate: sampleAttempts.find(x => x.seconds === slowest)?.date || ""
+      fastDate: valid.find(w => Number(w.duration) === fastest)?.date || "",
+      slowDate: valid.find(w => Number(w.duration) === slowest)?.date || "",
+      count: valid.length
     };
-  }, []);
+  }, [workouts, historyTarget]);
 
   const selectedWorkoutsForDate = workouts.filter(w => w.date === selectedDate);
 
   const activeTargetDetails = useMemo(() => {
     if (targetTypeChoice === "Distance") {
-      const num = parseFloat(distanceInputVal) || 1.0;
+      const num = Number(distanceInputVal);
       const kmVal = distanceUnit === "m" ? num / 1000 : num;
       return { type: "Distance", label: `${num} ${distanceUnit}`, value: kmVal };
     } else {
-      const mins = parseFloat(timeMinutesVal) || 15;
+      const mins = Number(timeMinutesVal);
       return { type: "Time", label: `${mins} minutes`, value: mins };
     }
   }, [targetTypeChoice, distanceInputVal, distanceUnit, timeMinutesVal]);
@@ -229,7 +254,7 @@ function App() {
         markerRef.current = null;
       }
     };
-  }, [tab, runMode]);
+  }, [tab, runMode, mapRetryKey]);
 
   const retryMapTiles = () => {
     setMapTileStatus("Retrying");
@@ -237,7 +262,7 @@ function App() {
       mapRef.current.remove();
       mapRef.current = null;
     }
-    setTimeout(() => setMapTileStatus("Loaded"), 500);
+    setMapRetryKey(value => value + 1);
   };
 
   useEffect(() => {
@@ -271,18 +296,18 @@ function App() {
   useEffect(() => {
     if (running && !paused) {
       timerRef.current = setInterval(() => {
-        setElapsed(v => {
-          const nextElapsed = v + 1;
-          alarms.filter(a => a.enabled && a.type === "Time").forEach(alarm => {
-            const intervalSecs = alarm.intervalSeconds || 300;
-            if (nextElapsed > 0 && nextElapsed % intervalSecs === 0 && nextElapsed !== alarm.lastTriggered) {
-              alarm.lastTriggered = nextElapsed;
-              triggerAlarmNotification(`Time Alarm: ${alarm.label} reached (${fmt(nextElapsed)})`, alarm);
-            }
-          });
-          return nextElapsed;
+        if (elapsedStartedAtRef.current === null) return;
+        const nextElapsed = elapsedBaseRef.current + Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+        setElapsed(nextElapsed);
+        alarms.filter(a => a.enabled && a.type === "Time").forEach(alarm => {
+          const intervalSecs = Number(alarm.intervalSeconds) || 300;
+          const last = Number(alarm.lastTriggered) || 0;
+          if (nextElapsed >= intervalSecs && Math.floor(nextElapsed / intervalSecs) > Math.floor(last / intervalSecs)) {
+            alarm.lastTriggered = Math.floor(nextElapsed / intervalSecs) * intervalSecs;
+            triggerAlarmNotification("Time Alarm: " + alarm.label + " reached (" + fmt(nextElapsed) + ")", alarm);
+          }
         });
-      }, 1000);
+      }, 250);
     } else {
       clearInterval(timerRef.current);
     }
@@ -312,15 +337,18 @@ function App() {
     });
 
     alarms.filter(a => a.enabled && a.type === "Distance").forEach(alarm => {
-      const intervalKm = alarm.intervalKm || 1.0;
-      const currentThreshold = (alarm.lastTriggeredKm || 0) + intervalKm;
-      if (distance >= currentThreshold) {
-        alarm.lastTriggeredKm = currentThreshold;
-        triggerAlarmNotification(`Distance Alarm: ${alarm.label} passed (${distance.toFixed(2)} km)`, alarm);
+      const intervalKm = Number(alarm.intervalKm) || 1.0;
+      let nextThreshold = (Number(alarm.lastTriggeredKm) || 0) + intervalKm;
+      let triggers = 0;
+      while (distance >= nextThreshold && triggers < 20) {
+        alarm.lastTriggeredKm = nextThreshold;
+        triggerAlarmNotification("Distance Alarm: " + alarm.label + " passed (" + nextThreshold.toFixed(2) + " km)", alarm);
+        nextThreshold += intervalKm;
+        triggers += 1;
       }
     });
 
-    if (runMode === "Wizard" && !targetReached) {
+    if (activeRunType === "Target" && !targetReached) {
       if (activeTargetDetails.type === "Distance" && distance >= activeTargetDetails.value) {
         setTargetReached(true);
         triggerAlarmNotification(`Target Reached! ${activeTargetDetails.label} completed successfully!`, { speech: true, vibration: true });
@@ -329,7 +357,7 @@ function App() {
         triggerAlarmNotification(`Target Reached! Time goal of ${activeTargetDetails.label} completed!`, { speech: true, vibration: true });
       }
     }
-  }, [distance, elapsed, running, paused, runMode, activeTargetDetails, targetReached, splits, alarms]);
+  }, [distance, elapsed, running, paused, activeRunType, activeTargetDetails, targetReached, splits, alarms]);
 
   const triggerAlarmNotification = (msg, alarmSettings = { speech: true, vibration: true }) => {
     setAlertMessage(msg);
@@ -378,103 +406,151 @@ function App() {
     );
   };
 
-  // START NORMAL RUN
-  const startNormalRun = () => {
+  // Start/restart only the location watcher. Resume never resets workout state.
+  const startGpsWatch = () => {
     if (!navigator.geolocation) {
       setGpsStatus("Location Services Disabled");
-      return;
+      setAlertMessage("GPS is unavailable in this browser. Use a secure HTTPS page.");
+      return false;
     }
-
-    setRunning(true);
-    setRunMode("Active");
-    setPaused(false);
-    setElapsed(0);
-    setDistance(0);
-    setRouteCoordinates([]);
-    setSplits([]);
-    setTargetReached(false);
+    if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
     setGpsStatus("Waiting for GPS Fix");
-
     watchIdRef.current = navigator.geolocation.watchPosition(
       (position) => {
         const { latitude, longitude, accuracy } = position.coords;
+        const timestamp = Number(position.timestamp) || Date.now();
         setGpsAccuracy(Math.round(accuracy));
-        if (accuracy > 50) {
-          setGpsStatus("GPS Signal Weak");
-        } else {
-          setGpsStatus("GPS Ready");
-        }
-        const newPoint = [longitude, latitude];
+        setGpsStatus(accuracy > 50 ? "GPS Signal Weak" : "GPS Ready");
         setCurrentLocation({ lng: longitude, lat: latitude, accuracy });
-        setRouteCoordinates(prev => {
-          if (prev.length === 0) return [newPoint];
-          const last = prev[prev.length - 1];
-          const distDelta = getDistanceFromLatLonInKm(last[1], last[0], latitude, longitude);
-          if (distDelta > 0.001 && distDelta < 0.2 && accuracy < 60) {
-            setDistance(d => Number((d + distDelta).toFixed(3)));
-            return [...prev, newPoint];
-          }
-          return prev;
-        });
+        if (accuracy > 50) return;
+        const point = [longitude, latitude];
+        const previous = lastAcceptedPointRef.current;
+        if (!previous) {
+          lastAcceptedPointRef.current = { point, timestamp };
+          setRouteCoordinates(prev => prev.length ? prev : [point]);
+          return;
+        }
+        const deltaKm = getDistanceFromLatLonInKm(previous.point[1], previous.point[0], latitude, longitude);
+        const deltaSeconds = Math.max(0.1, (timestamp - previous.timestamp) / 1000);
+        const speedMps = (deltaKm * 1000) / deltaSeconds;
+        if (deltaKm < 0.002 || deltaKm > 0.1 || speedMps > 12) return;
+        lastAcceptedPointRef.current = { point, timestamp };
+        setDistance(value => Number((value + deltaKm).toFixed(4)));
+        setRouteCoordinates(prev => [...prev, point]);
       },
       (error) => {
         if (error.code === error.PERMISSION_DENIED) {
           setGpsStatus("Permission Denied");
+          setRunning(false);
+          setPaused(false);
+          setRunMode("Landing");
+          elapsedStartedAtRef.current = null;
         } else if (error.code === error.POSITION_UNAVAILABLE) {
           setGpsStatus("Location Services Disabled");
-        } else {
-          setGpsStatus("Waiting for GPS Fix");
-        }
+        } else setGpsStatus("Waiting for GPS Fix");
       },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
+    return true;
+  };
+
+  const startNormalRun = (mode = "Normal") => {
+    if (!navigator.geolocation) {
+      setGpsStatus("Location Services Disabled");
+      setAlertMessage("GPS is unavailable in this browser.");
+      return;
+    }
+    setActiveRunType(mode);
+    setRunning(true);
+    setRunMode("Active");
+    setPaused(false);
+    setElapsed(0);
+    elapsedBaseRef.current = 0;
+    elapsedStartedAtRef.current = Date.now();
+    setDistance(0);
+    setRouteCoordinates([]);
+    lastAcceptedPointRef.current = null;
+    setSplits([]);
+    setTargetReached(false);
+    if (!startGpsWatch()) setRunning(false);
   };
 
   const confirmAndStartTargetRun = () => {
-    startNormalRun();
+    if (!Number.isFinite(activeTargetDetails.value) || activeTargetDetails.value <= 0) {
+      setAlertMessage("Enter a target greater than zero before starting.");
+      return;
+    }
+    startNormalRun("Target");
   };
 
   const pauseRun = () => {
+    if (!running || paused) return;
+    if (elapsedStartedAtRef.current !== null) {
+      elapsedBaseRef.current += Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+      setElapsed(elapsedBaseRef.current);
+      elapsedStartedAtRef.current = null;
+    }
     setPaused(true);
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    lastAcceptedPointRef.current = null;
   };
 
   const resumeRun = () => {
+    if (!running || !paused) return;
+    if (!startGpsWatch()) return;
+    elapsedStartedAtRef.current = Date.now();
     setPaused(false);
-    startNormalRun();
   };
 
   const finishRun = () => {
+    if (!running) return;
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    if (elapsedStartedAtRef.current !== null) {
+      elapsedBaseRef.current += Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+      elapsedStartedAtRef.current = null;
+    }
+    const finalDuration = elapsedBaseRef.current;
+    if (routeCoordinates.length < 2 || distance <= 0) {
+      setRunning(false);
+      setPaused(false);
+      setRunMode("Landing");
+      setAlertMessage("No valid GPS distance was recorded. This run was not saved. Use Manual Run Entry to record a manual workout.");
+      return;
+    }
     setRunning(false);
     setPaused(false);
     setRunMode("Landing");
-
-    const titleStr = runMode === "Wizard" ? `Target Run (${activeTargetDetails.label})` : "Normal Free Run";
+    const isTargetRun = activeRunType === "Target";
+    const titleStr = isTargetRun ? "Target Run (" + activeTargetDetails.label + ")" : "Normal Free Run";
     const newWorkout = {
-      id: "run_" + Date.now(),
-      date: dateKey(today),
+      id: "run_" + (globalThis.crypto?.randomUUID?.() || (Date.now() + "_" + Math.random().toString(36).slice(2))),
+      date: dateKey(new Date()),
       type: "Run",
       title: titleStr,
-      distance: distance > 0 ? distance : 1.6,
-      duration: elapsed > 0 ? elapsed : 450,
-      note: `GPS Run · ${splits.length} splits · Alarms active`,
+      distance,
+      duration: finalDuration,
+      note: "GPS Run · " + splits.length + " splits",
       source: "GPS",
-      route: routeCoordinates.length > 0 ? routeCoordinates : [[77.2090, 28.6139], [77.2110, 28.6159]],
-      splits: splits
+      route: routeCoordinates,
+      splits,
+      targetType: isTargetRun ? activeTargetDetails.type : null,
+      targetValue: isTargetRun ? activeTargetDetails.value : null,
+      targetLabel: isTargetRun ? activeTargetDetails.label : null,
+      targetReached: isTargetRun && targetReached
     };
-
     setWorkouts(prev => [newWorkout, ...prev]);
-    setSelectedDate(dateKey(today));
+    setSelectedDate(newWorkout.date);
     setCompletedWorkout(newWorkout);
     setShowResultModal(true);
     setWizardStep(1);
+    elapsedBaseRef.current = 0;
+    lastAcceptedPointRef.current = null;
   };
 
   // Alarm management helpers
@@ -487,13 +563,25 @@ function App() {
   };
 
   const addCustomAlarm = () => {
-    const val = parseFloat(newAlarmVal) || 2;
+    const val = Number(newAlarmVal);
+    if (!Number.isFinite(val) || val <= 0) {
+      setAlertMessage("Alarm interval must be greater than zero.");
+      return;
+    }
+    const duplicate = alarms.some(a => a.type === newAlarmType && (
+      newAlarmType === "Time" ? a.intervalSeconds === Math.round(val * 60) : Math.abs((a.intervalKm || 0) - val) < 0.000001
+    ));
+    if (duplicate) {
+      setAlertMessage("That alarm interval already exists.");
+      return;
+    }
     if (newAlarmType === "Time") {
       const secs = Math.round(val * 60);
-      setAlarms(prev => [...prev, { id: "a_" + Date.now(), type: "Time", intervalSeconds: secs, label: `Every ${val} min`, enabled: true, speech: true, vibration: true, lastTriggered: 0 }]);
+      setAlarms(prev => [...prev, { id: "a_" + (globalThis.crypto?.randomUUID?.() || Date.now()), type: "Time", intervalSeconds: secs, label: "Every " + val + " min", enabled: true, speech: true, vibration: true, lastTriggered: 0 }]);
     } else {
-      setAlarms(prev => [...prev, { id: "a_" + Date.now(), type: "Distance", intervalKm: val, label: `Every ${val} KM`, enabled: true, speech: true, vibration: true, lastTriggeredKm: 0 }]);
+      setAlarms(prev => [...prev, { id: "a_" + (globalThis.crypto?.randomUUID?.() || Date.now()), type: "Distance", intervalKm: val, label: "Every " + val + " km", enabled: true, speech: true, vibration: true, lastTriggeredKm: 0 }]);
     }
+    setNewAlarmVal("");
   };
 
   // Calendar manual activity handlers
@@ -526,25 +614,38 @@ function App() {
 
   const executeDeleteActivity = () => {
     if (!deletingActivityId) return;
-    setWorkouts(prev => prev.filter(w => w.id !== deletingActivityId));
+    const id = deletingActivityId;
+    setWorkouts(prev => prev.filter(w => w.id !== id));
+    setViewingActivity(current => current?.id === id ? null : current);
     setDeletingActivityId(null);
   };
 
   const saveManualActivity = () => {
     if (activityTypeChoice === "Run") {
-      const distNum = parseFloat(manualDist) || 1.0;
-      const durSecs = (parseFloat(manualDurationMins) || 15) * 60;
+      const distNum = Number(manualDist);
+      const durationMins = Number(manualDurationMins);
+      if (!Number.isFinite(distNum) || distNum <= 0 || !Number.isFinite(durationMins) || durationMins <= 0) {
+        setAlertMessage("Enter a valid distance and duration greater than zero.");
+        return;
+      }
+      const durSecs = durationMins * 60;
+      const existingRun = editingActivityId ? workouts.find(w => w.id === editingActivityId) : null;
       const runItem = {
-        id: editingActivityId || ("run_m_" + Date.now()),
+        ...(existingRun || {}),
+        id: editingActivityId || ("run_m_" + (globalThis.crypto?.randomUUID?.() || Date.now())),
         date: selectedDate,
         type: "Run",
-        title: "Manual Run Entry",
+        title: existingRun?.title || "Manual Run Entry",
         distance: distNum,
         duration: durSecs,
         note: manualNote,
-        source: "Manual",
-        route: [],
-        splits: []
+        source: existingRun?.source || "Manual",
+        route: existingRun?.route || [],
+        splits: existingRun?.splits || [],
+        targetType: existingRun?.targetType ?? null,
+        targetValue: existingRun?.targetValue ?? null,
+        targetLabel: existingRun?.targetLabel ?? null,
+        targetReached: existingRun?.targetReached ?? false
       };
       if (editingActivityId) {
         setWorkouts(prev => prev.map(w => w.id === editingActivityId ? runItem : w));
@@ -552,7 +653,12 @@ function App() {
         setWorkouts(prev => [runItem, ...prev]);
       }
     } else {
-      const durSecs = (parseFloat(gymDurationMins) || 45) * 60;
+      const durationMins = Number(gymDurationMins);
+      if (!Number.isFinite(durationMins) || durationMins <= 0) {
+        setAlertMessage("Gym duration must be greater than zero.");
+        return;
+      }
+      const durSecs = durationMins * 60;
       const gymItem = {
         id: editingActivityId || ("gym_" + Date.now()),
         date: selectedDate,
@@ -595,6 +701,7 @@ function App() {
     </aside>
 
     <main className="main">
+      {storageError && <div role="alert" style={{ margin: "12px 24px", padding: "10px 14px", borderRadius: "10px", background: "#3b2020", color: "#ffd0d0" }}>{storageError}</div>}
       <header className="topbar">
         <div>
           <div className="eyebrow">YOUR FITNESS COMMAND CENTRE</div>
@@ -635,10 +742,14 @@ function App() {
         <div className="calendar-layout">
           <div className="panel calendar-panel">
             <div className="panel-head">
-              <div><div className="eyebrow">ACTIVITY CONSISTENCY</div><h3>December 2026</h3></div>
+              <div><div className="eyebrow">ACTIVITY CONSISTENCY</div><h3>{calendarMonth.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h3></div>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button className="map-ctrl-btn" aria-label="Previous month" onClick={() => setCalendarMonth(m => new Date(m.getFullYear(), m.getMonth() - 1, 1))}>‹</button>
+                <button className="map-ctrl-btn" aria-label="Next month" onClick={() => setCalendarMonth(m => new Date(m.getFullYear(), m.getMonth() + 1, 1))}>›</button>
+              </div>
               <span className="status"><span/> Tap date to view & manage</span>
             </div>
-            <Calendar selectedDate={selectedDate} setSelectedDate={setSelectedDate} workouts={workouts}/>
+            <Calendar selectedDate={selectedDate} setSelectedDate={setSelectedDate} workouts={workouts} month={calendarMonth}/>
             <div className="legend">
               <span><i className="green"/>Workout recorded</span>
               <span><i className="red"/>Missed day</span>
@@ -787,7 +898,13 @@ function App() {
 
                 <div style={{ display: "flex", justifyContent: "space-between", marginTop: "10px" }}>
                   <button className="secondary" onClick={() => setRunMode("Landing")}><ArrowLeft size={16}/> Back to Options</button>
-                  <button className="primary" onClick={() => setWizardStep(2)}>Next <ArrowRight size={16}/></button>
+                  <button className="primary" onClick={() => {
+                    if (!Number.isFinite(activeTargetDetails.value) || activeTargetDetails.value <= 0) {
+                      setAlertMessage("Enter a target greater than zero.");
+                      return;
+                    }
+                    setWizardStep(2);
+                  }}>Next <ArrowRight size={16}/></button>
                 </div>
               </div>
             )}
@@ -891,7 +1008,7 @@ function App() {
 
               <div className="run-controls-card">
                 <div className="eyebrow">ACTIVE WORKOUT CONTROLS</div>
-                <h3>{paused ? "Workout Paused" : (runMode === "Wizard" ? `Target: ${activeTargetDetails.label}` : "Normal Free Run")}</h3>
+                <h3>{paused ? "Workout Paused" : (activeRunType === "Target" ? `Target: ${activeTargetDetails.label}` : "Normal Free Run")}</h3>
                 <div className="run-action-row">
                   {!paused ? (
                     <button className="secondary" style={{ flex: 1 }} onClick={pauseRun}>
@@ -912,7 +1029,7 @@ function App() {
             <div className="run-sidebar-col">
               <div className="target-card">
                 <div className="eyebrow">MODE & ALARMS</div>
-                <h3>{runMode === "Wizard" ? activeTargetDetails.label : "Normal Run"}</h3>
+                <h3>{activeRunType === "Target" ? activeTargetDetails.label : "Normal Run"}</h3>
                 <div className="splits-list" style={{ marginTop: "12px" }}>
                   {alarms.filter(a => a.enabled).map(a => (
                     <div key={a.id} className="split-item">
@@ -953,12 +1070,24 @@ function App() {
         </div>
         <div className="muscle-grid">
           {muscleGroups.map((part, i) => (
-            <button key={part} className="muscle-card" onClick={() => { setGymBodyPart(part); openAddModalForDate(dateKey(today)); }}>
+            <button key={part} className="muscle-card" onClick={() => { setGymBodyPart(part); openAddModalForDate(dateKey(new Date())); }}>
               <span>{muscleIcons[i]}</span>
               <b>{part}</b>
               <small>Plan session + exercises</small>
             </button>
           ))}
+        </div>
+        <div className="panel" style={{ marginTop: "18px" }}>
+          <div className="panel-head"><div><div className="eyebrow">GYM LOG</div><h3>Saved Gym Sessions</h3></div></div>
+          {workouts.filter(w => w.type === "Gym").length ? workouts.filter(w => w.type === "Gym").map(w => (
+            <div key={w.id} className="attempt-row" style={{ gridTemplateColumns: "100px 1fr auto auto", gap: "12px" }}>
+              <span>{w.date}</span><b>{w.title}</b><small>{fmt(w.duration)}</small>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button className="map-ctrl-btn" title="Edit gym session" onClick={() => openEditModal(w)}><Edit3 size={13}/></button>
+                <button className="map-ctrl-btn" title="Delete gym session" onClick={() => setDeletingActivityId(w.id)}><Trash2 size={13}/></button>
+              </div>
+            </div>
+          )) : <div className="empty">No gym sessions saved yet.</div>}
         </div>
       </section>}
 
@@ -967,21 +1096,24 @@ function App() {
         <div className="panel history-panel">
           <div className="panel-head">
             <div><div className="eyebrow">PERSONAL RECORDS</div><h3>Target performance</h3></div>
-            <select defaultValue="1.6 KM"><option>400 m</option><option>1 KM</option><option>1.6 KM</option><option>3 KM</option><option>5 KM</option></select>
+            <select value={historyTarget} onChange={e => setHistoryTarget(e.target.value)}>
+              <option value="0.4">400 m</option><option value="1">1 KM</option><option value="1.6">1.6 KM</option><option value="3">3 KM</option><option value="5">5 KM</option>
+            </select>
           </div>
           <div className="history-cards">
             <Stat label="Fastest time" value={fmt(stats.fastest)} date={stats.fastDate} tone="good"/>
             <Stat label="Slowest time" value={fmt(stats.slowest)} date={stats.slowDate} tone="bad"/>
-            <Stat label="Average time" value={fmt(stats.average)} date="Across 5 sample attempts"/>
+            <Stat label="Average time" value={stats.count ? fmt(stats.average) : "—"} date={stats.count + " verified target attempts"}/>
           </div>
           <div className="eyebrow table-eyebrow">ALL RECORDED WORKOUTS ({workouts.length})</div>
           <div className="attempt-list">
             {workouts.map((w) => (
-              <div key={w.id} className="attempt-row" style={{ gridTemplateColumns: "100px 1fr auto auto", gap: "15px" }}>
+              <div key={w.id} className="attempt-row" style={{ gridTemplateColumns: "100px 1fr auto auto auto", gap: "15px" }}>
                 <span>{w.date}</span>
                 <b>{w.title} ({w.type})</b>
                 <span style={{ color: "#bef264" }}>{w.type === "Run" ? `${w.distance} km` : `${w.bodyPart}`}</span>
                 <small>{fmt(w.duration)}</small>
+                <button className="map-ctrl-btn" title="Delete activity" onClick={() => setDeletingActivityId(w.id)}><Trash2 size={14}/></button>
               </div>
             ))}
           </div>
@@ -1039,7 +1171,28 @@ function App() {
                 {muscleGroups.map(m => <option key={m}>{m}</option>)}
               </select>
               <label style={{ fontSize: "11px" }}>Duration (Minutes)</label>
-              <input type="number" value={gymDurationMins} onChange={e => setGymDurationMins(e.target.value)} style={{ background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "8px", padding: "8px" }}/>
+              <input type="number" min="1" value={gymDurationMins} onChange={e => setGymDurationMins(e.target.value)} style={{ background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "8px", padding: "8px" }}/>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "6px" }}>
+                <b style={{ fontSize: "12px" }}>Exercises</b>
+                <button className="secondary" type="button" onClick={() => setGymExercises(prev => [...prev, { name: "", sets: [{ reps: 10, weight: 0 }] }])}>+ Add Exercise</button>
+              </div>
+              {gymExercises.map((exercise, index) => (
+                <div key={index} style={{ background: "#131b17", padding: "9px", borderRadius: "8px", display: "flex", flexDirection: "column", gap: "7px" }}>
+                  <div style={{ display: "flex", gap: "7px" }}>
+                    <input aria-label={"Exercise " + (index + 1)} value={exercise.name} placeholder="Exercise name" onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} style={{ flex: 1, minWidth: 0, background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                    <button className="map-ctrl-btn" type="button" aria-label="Remove exercise" onClick={() => setGymExercises(prev => prev.filter((_, i) => i !== index))}><Trash2 size={13}/></button>
+                  </div>
+                  {(exercise.sets || []).map((set, setIndex) => (
+                    <div key={setIndex} style={{ display: "grid", gridTemplateColumns: "42px 1fr 1fr 28px", gap: "6px", alignItems: "center" }}>
+                      <small>Set {setIndex + 1}</small>
+                      <input aria-label={"Set " + (setIndex + 1) + " reps"} type="number" min="0" value={set.reps ?? 0} onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: item.sets.map((x, j) => j === setIndex ? { ...x, reps: Number(e.target.value) } : x) } : item))} style={{ width: "100%", background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                      <input aria-label={"Set " + (setIndex + 1) + " weight kg"} type="number" min="0" step="0.5" value={set.weight ?? 0} onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: item.sets.map((x, j) => j === setIndex ? { ...x, weight: Number(e.target.value) } : x) } : item))} style={{ width: "100%", background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                      <button className="map-ctrl-btn" type="button" aria-label="Remove set" onClick={() => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: item.sets.filter((_, j) => j !== setIndex) } : item))}><MinusCircle size={13}/></button>
+                    </div>
+                  ))}
+                  <button className="text-button" type="button" onClick={() => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: [...(item.sets || []), { reps: 10, weight: 0 }] } : item))}>+ Add set</button>
+                </div>
+              ))}
             </div>
           )}
 
@@ -1065,6 +1218,7 @@ function App() {
             <div><b>Duration:</b> {fmt(viewingActivity.duration)}</div>
             {viewingActivity.type === "Run" && <div><b>Distance:</b> {viewingActivity.distance} km</div>}
             <div><b>Notes:</b> {viewingActivity.note}</div>
+            {viewingActivity.type === "Run" && <RouteReplay coordinates={viewingActivity.route || []}/>}
           </div>
           <button className="primary full" style={{ marginTop: "15px", padding: "10px" }} onClick={() => setViewingActivity(null)}>Close</button>
         </div>
@@ -1100,24 +1254,82 @@ function App() {
 function Metric({ icon: Icon, label, value, sub }) {
   return <div className="metric"><Icon size={19}/><small>{label}</small><b>{value}</b><span>{sub}</span></div>;
 }
+
+function RouteReplay({ coordinates }) {
+  const [progress, setProgress] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const points = useMemo(() => {
+    if (!Array.isArray(coordinates) || coordinates.length < 2) return [];
+    const xs = coordinates.map(p => Number(p[0]));
+    const ys = coordinates.map(p => Number(p[1]));
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...ys), maxY = Math.max(...ys);
+    const spanX = Math.max(maxX - minX, 0.000001);
+    const spanY = Math.max(maxY - minY, 0.000001);
+    return coordinates.map(p => ({
+      x: 12 + ((Number(p[0]) - minX) / spanX) * 276,
+      y: 188 - ((Number(p[1]) - minY) / spanY) * 176
+    }));
+  }, [coordinates]);
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => {
+      setProgress(value => {
+        if (value >= 1) {
+          setPlaying(false);
+          return 1;
+        }
+        return Math.min(1, value + 0.01);
+      });
+    }, 100);
+    return () => clearInterval(id);
+  }, [playing]);
+  if (points.length < 2) return <p style={{ color: "#8a9a8d", fontSize: "12px" }}>No recorded GPS route is available for this activity.</p>;
+  const visibleCount = Math.max(2, Math.ceil(progress * (points.length - 1)) + 1);
+  const visible = points.slice(0, visibleCount);
+  const marker = visible[visible.length - 1];
+  const fullLine = points.map(p => p.x + "," + p.y).join(" ");
+  const playedLine = visible.map(p => p.x + "," + p.y).join(" ");
+  return (
+    <div style={{ marginTop: "14px", background: "#101812", border: "1px solid #2b3b32", borderRadius: "12px", padding: "10px" }}>
+      <b style={{ fontSize: "12px" }}>GPS Route Replay</b>
+      <svg viewBox="0 0 300 200" role="img" aria-label="Recorded GPS route replay" style={{ width: "100%", display: "block", marginTop: "8px", background: "#17221a", borderRadius: "8px" }}>
+        <polyline points={fullLine} fill="none" stroke="#46564b" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+        <polyline points={playedLine} fill="none" stroke="#bef264" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
+        <circle cx={marker.x} cy={marker.y} r="6" fill="#bef264" stroke="#0c110f" strokeWidth="2"/>
+      </svg>
+      <input aria-label="Route replay position" type="range" min="0" max="1" step="0.01" value={progress} onChange={e => { setPlaying(false); setProgress(Number(e.target.value)); }} style={{ width: "100%" }}/>
+      <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
+        <button className="secondary" onClick={() => { setProgress(0); setPlaying(false); }}>Replay</button>
+        <button className="primary" onClick={() => { if (progress >= 1) setProgress(0); setPlaying(value => !value); }}>{playing ? "Pause" : "Play"}</button>
+      </div>
+    </div>
+  );
+}
+
 function Stat({ label, value, date, tone }) {
   return <div className="stat-card"><small>{label}</small><strong className={tone}>{value}</strong><span>{date}</span></div>;
 }
 
-function Calendar({ selectedDate, setSelectedDate, workouts }) {
-  const start = new Date(2026, 11, 1), offset = (start.getDay() + 6) % 7, days = 31;
-  const startDate = "2026-12-20";
+function Calendar({ selectedDate, setSelectedDate, workouts, month }) {
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const firstDay = new Date(year, monthIndex, 1);
+  const offset = (firstDay.getDay() + 6) % 7;
+  const days = new Date(year, monthIndex + 1, 0).getDate();
+  const firstActivityDate = workouts.reduce((min, w) => w.date && (!min || w.date < min) ? w.date : min, "");
+  const todayKey = dateKey(new Date());
   return (
     <div className="calendar-grid">
       {["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(x => <b key={x} className="weekday">{x}</b>)}
       {Array.from({ length: offset }, (_, i) => <span key={"blank" + i}/>)}
       {Array.from({ length: days }, (_, i) => {
-        const d = new Date(2026, 11, i + 1), key = dateKey(d);
+        const d = new Date(year, monthIndex, i + 1), key = dateKey(d);
         const hasWorkouts = workouts.some(w => w.date === key);
-        const past = key >= startDate && key < "2026-12-30";
+        const past = firstActivityDate && key >= firstActivityDate && key < todayKey;
         const cls = hasWorkouts ? "done" : past ? "missed" : "neutral";
         return (
-          <button key={key} className={"day " + cls + (selectedDate === key ? " chosen" : "")} onClick={() => setSelectedDate(key)}>
+          <button key={key} className={"day " + cls + (selectedDate === key ? " chosen" : "")} onClick={() => setSelectedDate(key)} aria-label={key}>
             {i + 1}{hasWorkouts && <i/>}
           </button>
         );
