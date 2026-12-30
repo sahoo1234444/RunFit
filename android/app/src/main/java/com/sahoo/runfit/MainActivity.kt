@@ -186,6 +186,13 @@ class MainActivity : Activity() {
             val root = runFitRoot(false) ?: return ""
             return readText(root.findFile("Music")?.findFile("library.json")) ?: ""
         }
+        @JavascriptInterface fun playLocalQueue(queueJson: String, startIndex: Int) {
+            val intent = Intent(this@MainActivity, RunFitMusicService::class.java)
+                .setAction(RunFitMusicService.ACTION_PLAY_QUEUE)
+                .putExtra(RunFitMusicService.EXTRA_QUEUE, queueJson)
+                .putExtra(RunFitMusicService.EXTRA_INDEX, startIndex)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        }
         @JavascriptInterface fun startTracking(): Boolean {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
                 checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -199,8 +206,8 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stopTracking() {
             stopService(Intent(this@MainActivity, RunFitLocationService::class.java))
         }
-        @JavascriptInterface fun pickLocalMusic(category: String) {
-            prefs.edit().putString("music_import_category", category).apply()
+        @JavascriptInterface fun pickLocalMusic(category: String, folderName: String) {
+            prefs.edit().putString("music_import_category", category).putString("music_import_folder", folderName).apply()
             runOnUiThread {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -247,8 +254,10 @@ class MainActivity : Activity() {
             val root = runFitRoot(true)
             val musicRoot = root?.findFile("Music")
             val category = prefs.getString("music_import_category", "running") ?: "running"
-            val subfolder = if (category.equals("running", true)) "Running" else if (category.equals("workout", true)) "Workout" else "Playlists"
-            val musicDir = musicRoot?.findFile(subfolder) ?: musicRoot?.createDirectory(subfolder)
+            val subfolder = prefs.getString("music_import_folder", null)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (category.equals("running", true)) "Running" else if (category.equals("workout", true)) "Workout" else "Playlists"
+            val safeFolder = subfolder.replace("/", "_").replace("\\", "_").replace(":", "_").take(64)
+            val musicDir = musicRoot?.findFile(safeFolder) ?: musicRoot?.createDirectory(safeFolder)
             if (musicDir == null) {
                 web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-music-error',{detail:{message:'Set up RunFit storage before importing audio.'}}));", null)
                 return
