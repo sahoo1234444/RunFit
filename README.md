@@ -20,5 +20,14 @@
 ## Preview
 Open `preview/index.html` in a browser, or import this repository into Google AI Studio and use the `preview` directory as the web preview.
 
-## Status
-The browser preview supports browser geolocation only. It is not a native Android app and cannot guarantee background GPS while the browser is suspended. Native Android foreground-service GPS, persistent SAF storage, and native MP4 export remain unimplemented and require a Kotlin/Jetpack Compose project. Browser route replay is available for recorded routes; no MP4 export is provided by the browser preview. All GPS results require real-device validation.
+## Native Android app
+- `android/` contains a native Android WebView host, a foreground location service using Fused Location Provider, and a persisted Storage Access Framework folder grant.
+- The web build is packaged into the Android app assets by CI. Native GPS location events are bridged into the React tracker.
+- Workouts are mirrored to `runfit-backup.json` in the selected shared folder and can be restored on first launch when browser storage is empty.
+- Select a persistent folder through the native `RunFitNative.chooseStorageFolder()` bridge. Android may require the user to re-grant folder access after reinstall.
+- Route replay remains an interactive SVG replay. Native MP4 export is not implemented in this release.
+- Device-level permission, background tracking, OEM battery restrictions, storage recovery, and APK installation still require real-device testing.
+
+## Verification
+- `npm test` runs the Node.js domain test suite.
+- GitHub Actions builds the root web app, browser preview, and Android debug APK.
