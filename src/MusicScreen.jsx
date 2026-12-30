@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { youtubeId } from "./youtube.js";
 import { Music2, Youtube, FolderOpen, Plus, Play, Pause, SkipBack, SkipForward, Trash2, ListMusic, ExternalLink } from "lucide-react";
 
 const STORE_KEY = "runfit_music_library_v1";
@@ -9,23 +10,6 @@ const readLibrary = () => {
     if (native) return JSON.parse(native);
     return JSON.parse(localStorage.getItem(STORE_KEY) || JSON.stringify(defaultLibrary));
   } catch { return defaultLibrary; }
-};
-const youtubeId = (raw) => {
-  try {
-    const candidate = raw.trim();
-    const u = new URL(/^[a-z]+:\/\//i.test(candidate) ? candidate : "https://" + candidate);
-    const host = u.hostname.toLowerCase().replace(/^www\./, "");
-    const allowed = ["youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "youtu.be"];
-    if (!allowed.includes(host)) return "";
-    let id = "";
-    if (host === "youtu.be") id = u.pathname.split("/").filter(Boolean)[0] || "";
-    else if (u.searchParams.get("v")) id = u.searchParams.get("v");
-    else {
-      const parts = u.pathname.split("/").filter(Boolean);
-      if (["embed", "shorts", "live", "v"].includes(parts[0])) id = parts[1] || "";
-    }
-    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : "";
-  } catch { return ""; }
 };
 
 export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, onStopLocal, onImportLocal }) {
@@ -102,7 +86,7 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
         <div className="music-track-list">{(playlist?.tracks || []).map(track => <div className="music-track" key={track.id}><div className="music-track-icon">{track.type === "youtube" ? <Youtube/> : <Music2/>}</div><div className="music-track-info"><b>{track.title || track.name}</b><small>{track.type === "youtube" ? "YouTube video · foreground playback" : "Local audio · background capable"}</small></div><button className="icon-btn" aria-label="Play track" onClick={() => playTrack(track)}><Play size={17}/></button><button className="icon-btn" aria-label="Remove track" onClick={() => removeTrack(track.id)}><Trash2 size={16}/></button></div>)}</div>
       </div>
     </div>
-    {activeVideo && <div className="panel youtube-panel"><div className="panel-head"><h3>YouTube Player</h3><a href={"https://www.youtube.com/watch?v=" + activeVideo} target="_blank" rel="noreferrer"><ExternalLink size={15}/> Open in YouTube</a></div><div className="youtube-frame"><iframe title="YouTube video player" src={"https://www.youtube-nocookie.com/embed/" + encodeURIComponent(activeVideo) + "?playsinline=1&rel=0&autoplay=1"} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen/></div></div>}
+    {activeVideo && <div className="panel youtube-panel"><div className="panel-head"><h3>YouTube Player</h3><a href={"https://www.youtube.com/watch?v=" + activeVideo} target="_blank" rel="noreferrer"><ExternalLink size={15}/> Open in YouTube</a></div><div className="youtube-frame"><iframe title="YouTube video player" src={"https://www.youtube-nocookie.com/embed/" + encodeURIComponent(activeVideo) + "?playsinline=1&rel=0&autoplay=1"} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen/></div></div>}
     <div className="music-now-playing"><div className="music-track-icon"><Music2/></div><div className="music-track-info"><b>{nowPlaying?.title || nowPlaying?.name || "Nothing playing"}</b><small>{nowPlaying?.type === "youtube" ? "YouTube · foreground only" : nowPlaying ? "Local music" : "Choose a track"}</small></div>{nowPlaying?.type !== "youtube" && <><button className="icon-btn" onClick={() => { onPauseLocal?.(); setPlaying(false); }}><Pause size={17}/></button><button className="icon-btn" onClick={() => { onResumeLocal?.(); setPlaying(true); }}><Play size={17}/></button><button className="icon-btn" onClick={() => { onStopLocal?.(); setPlaying(false); }}><SkipForward size={17}/></button></>}</div>
   </section>;
 }
