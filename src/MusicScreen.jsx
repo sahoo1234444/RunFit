@@ -42,6 +42,15 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
     }
   }, [library]);
   useEffect(() => {
+    const persistAfterStorageSetup = () => {
+      const serialized = JSON.stringify(library);
+      localStorage.setItem(STORE_KEY, serialized);
+      window.RunFitNative?.saveMusicLibrary?.(serialized);
+    };
+    window.addEventListener("runfit-storage-ready", persistAfterStorageSetup);
+    return () => window.removeEventListener("runfit-storage-ready", persistAfterStorageSetup);
+  }, [library]);
+  useEffect(() => {
     const onImported = (event) => {
       const tracks = event.detail?.tracks || [];
       if (!tracks.length) return;
