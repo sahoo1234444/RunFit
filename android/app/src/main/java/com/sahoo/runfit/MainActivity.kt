@@ -173,7 +173,8 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stopTracking() {
             stopService(Intent(this@MainActivity, RunFitLocationService::class.java))
         }
-        @JavascriptInterface fun pickLocalMusic() {
+        @JavascriptInterface fun pickLocalMusic(category: String) {
+            prefs.edit().putString("music_import_category", category).apply()
             runOnUiThread {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -218,7 +219,10 @@ class MainActivity : Activity() {
             if (!ready) web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-storage-error',{detail:{message:'Could not create or access the RunFit folders. Check that the selected location is writable.'}}));", null)
         } else if (requestCode == REQUEST_AUDIO && resultCode == RESULT_OK) {
             val root = runFitRoot(true)
-            val musicDir = root?.findFile("Music")
+            val musicRoot = root?.findFile("Music")
+            val category = prefs.getString("music_import_category", "running") ?: "running"
+            val subfolder = if (category.equals("running", true)) "Running" else if (category.equals("workout", true)) "Workout" else "Playlists"
+            val musicDir = musicRoot?.findFile(subfolder) ?: musicRoot?.createDirectory(subfolder)
             if (musicDir == null) {
                 web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-music-error',{detail:{message:'Set up RunFit storage before importing audio.'}}));", null)
                 return
