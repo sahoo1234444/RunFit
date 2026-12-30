@@ -192,11 +192,11 @@ function App() {
 
   const activeTargetDetails = useMemo(() => {
     if (targetTypeChoice === "Distance") {
-      const num = parseFloat(distanceInputVal) || 1.0;
+      const num = Number(distanceInputVal);
       const kmVal = distanceUnit === "m" ? num / 1000 : num;
       return { type: "Distance", label: `${num} ${distanceUnit}`, value: kmVal };
     } else {
-      const mins = parseFloat(timeMinutesVal) || 15;
+      const mins = Number(timeMinutesVal);
       return { type: "Time", label: `${mins} minutes`, value: mins };
     }
   }, [targetTypeChoice, distanceInputVal, distanceUnit, timeMinutesVal]);
@@ -337,11 +337,14 @@ function App() {
     });
 
     alarms.filter(a => a.enabled && a.type === "Distance").forEach(alarm => {
-      const intervalKm = alarm.intervalKm || 1.0;
-      const currentThreshold = (alarm.lastTriggeredKm || 0) + intervalKm;
-      if (distance >= currentThreshold) {
-        alarm.lastTriggeredKm = currentThreshold;
-        triggerAlarmNotification(`Distance Alarm: ${alarm.label} passed (${distance.toFixed(2)} km)`, alarm);
+      const intervalKm = Number(alarm.intervalKm) || 1.0;
+      let nextThreshold = (Number(alarm.lastTriggeredKm) || 0) + intervalKm;
+      let triggers = 0;
+      while (distance >= nextThreshold && triggers < 20) {
+        alarm.lastTriggeredKm = nextThreshold;
+        triggerAlarmNotification("Distance Alarm: " + alarm.label + " passed (" + nextThreshold.toFixed(2) + " km)", alarm);
+        nextThreshold += intervalKm;
+        triggers += 1;
       }
     });
 
@@ -436,9 +439,15 @@ function App() {
         setRouteCoordinates(prev => [...prev, point]);
       },
       (error) => {
-        if (error.code === error.PERMISSION_DENIED) setGpsStatus("Permission Denied");
-        else if (error.code === error.POSITION_UNAVAILABLE) setGpsStatus("Location Services Disabled");
-        else setGpsStatus("Waiting for GPS Fix");
+        if (error.code === error.PERMISSION_DENIED) {
+          setGpsStatus("Permission Denied");
+          setRunning(false);
+          setPaused(false);
+          setRunMode("Landing");
+          elapsedStartedAtRef.current = null;
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          setGpsStatus("Location Services Disabled");
+        } else setGpsStatus("Waiting for GPS Fix");
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
