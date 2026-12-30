@@ -44,7 +44,7 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
     const onImported = (event) => {
       const tracks = event.detail?.tracks || [];
       if (!tracks.length) return;
-      setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...p.tracks, ...tracks] } : p) }));
+      setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...tracks.slice().reverse(), ...p.tracks] } : p) }));
       setNotice(tracks.length + " audio file(s) copied into " + playlist?.name + ".");
     };
     const onError = event => setNotice(event.detail?.message || "Audio import failed.");
@@ -71,7 +71,7 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
       const apiKey = import.meta.env.VITE_YOUTUBE_API_KEY;
       if (!apiKey) {
         const fallback = { id: "ytpl_" + Date.now(), type: "youtube_playlist", playlistId: parsed.playlistId, title: "YouTube playlist " + parsed.playlistId, url: url.trim() };
-        setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...p.tracks, fallback] } : p) }));
+        setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [fallback, ...p.tracks] } : p) }));
         setActiveVideo(""); setActivePlaylist(parsed.playlistId); setUrl(""); setNotice("API key missing in this build; opening the embedded playlist.");
         return;
       }
@@ -92,13 +92,13 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
           pageToken = payload.nextPageToken || "";
         } while (pageToken);
         if (!items.length) throw new Error("No available videos found in this playlist.");
-        setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...p.tracks, ...items] } : p) }));
+        setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...items.slice().reverse(), ...p.tracks] } : p) }));
         setActiveVideo(items[0].videoId); setActivePlaylist(parsed.playlistId); setUrl(""); setNotice(items.length + " YouTube videos added.");
       } catch (error) { setNotice("YouTube playlist import failed: " + (error?.message || "Unknown error")); }
       return;
     }
     const track = { id: "yt_" + Date.now(), type: "youtube", videoId: parsed.videoId, playlistId: parsed.playlistId, title: "YouTube video " + parsed.videoId, url: url.trim() };
-    setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [...p.tracks, track] } : p) }));
+    setLibrary(prev => ({ ...prev, playlists: prev.playlists.map(p => p.id === selected ? { ...p, tracks: [track, ...p.tracks] } : p) }));
     setActiveVideo(track.videoId); setActivePlaylist(track.playlistId || ""); setUrl(""); setNotice("YouTube video added.");
   };
 
