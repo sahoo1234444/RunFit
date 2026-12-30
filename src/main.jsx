@@ -103,6 +103,11 @@ function App() {
 
   const [storageError, setStorageError] = useState("");
   useEffect(() => {
+    if (!window.RunFitNative?.storageStatus) return;
+    const status = window.RunFitNative.storageStatus();
+    if (status !== "ready") setStorageError("RunFit shared storage needs setup or permission recovery. Select the existing RunFit folder (or its Documents parent) to reconnect without creating duplicates.");
+  }, []);
+  useEffect(() => {
     const syncNativeBackup = () => {
       if (window.RunFitNative?.hasStorageFolder?.()) {
         const ok = window.RunFitNative.saveBackup(JSON.stringify({ version: 1, workouts }));
@@ -800,7 +805,7 @@ function App() {
       ))}
       <div className="side-bottom">
         <div className="sync-dot"/> GPS: {gpsStatus} <small>Native GPS when installed on Android</small>
-        {window.RunFitNative?.chooseStorageFolder && <button className="secondary" style={{ marginTop: "10px", width: "100%", fontSize: "10px", padding: "8px" }} onClick={() => window.RunFitNative.chooseStorageFolder()}>{window.RunFitNative.hasStorageFolder() ? "Change backup folder" : "Choose persistent backup folder"}</button>}
+        {window.RunFitNative?.chooseStorageFolder && <button className="secondary" style={{ marginTop: "10px", width: "100%", fontSize: "10px", padding: "8px" }} onClick={() => window.RunFitNative.chooseStorageFolder()}>{window.RunFitNative.hasStorageFolder() ? "Change RunFit storage folder" : "Set up / reconnect RunFit storage"}</button>}
       </div>
     </aside>
 
