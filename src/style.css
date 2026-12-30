@@ -223,3 +223,28 @@ body{margin:0;min-width:320px}
 .stats-heading{margin-top:30px}
 @media(max-width:960px){.action-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.dashboard-welcome{min-height:210px;padding:24px 20px}.dashboard-welcome h2{font-size:26px}.welcome-art{width:90px;height:120px}.welcome-art>svg{width:52px}.welcome-art span{font-size:7px;letter-spacing:2px;white-space:nowrap}.action-card-grid{grid-template-columns:1fr;gap:11px}.action-card{min-height:112px;padding:16px}.section-heading{margin-top:23px}.section-heading>span{display:none}}
+
+/* Live workout layout: stats first, map second, controls easy to reach */
+.live-run-summary{background:#f7f8fa;color:#1d2b36;border:1px solid #d9e0e5;border-radius:24px;padding:22px 20px 18px;margin-bottom:16px;text-align:center;box-shadow:0 2px 5px #0002}
+.live-run-duration{font:800 clamp(38px,8vw,58px)/1.1 Manrope,sans-serif;letter-spacing:1px;color:#3288e8}
+.live-run-duration-label{font:700 12px Manrope;color:#87919a;margin-top:8px}
+.live-run-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:28px}
+.live-run-stats>div{display:flex;flex-direction:column;gap:8px;min-width:0}
+.live-run-stats strong{font:800 clamp(23px,5vw,34px) Manrope;color:#1d2b36;white-space:nowrap}
+.live-run-stats span{font:700 10px Manrope;color:#7c8790;letter-spacing:.2px}
+.map-card{border-radius:22px}
+.map-container{height: min(62vh,650px);min-height:420px}
+.run-controls-card{position:sticky;bottom:8px;z-index:8;box-shadow:0 8px 28px #0008}
+@media(max-width:620px){
+  .run-screen-grid{display:flex;flex-direction:column;gap:14px}
+  .run-main-col{gap:14px;width:100%}
+  .run-sidebar-col{width:100%}
+  .live-run-summary{padding:22px 12px 18px;border-radius:24px;margin-bottom:0}
+  .live-run-stats{margin-top:25px;gap:4px}
+  .live-run-stats span{font-size:9px}
+  .map-container{height: min(66vh,680px);min-height:480px}
+  .run-controls-card{position:sticky;bottom:6px;padding:14px;border-radius:22px}
+  .run-controls-card>.eyebrow,.run-controls-card>h3{display:none}
+  .run-action-row{gap:8px;flex-wrap:nowrap}
+  .run-action-row button{min-height:54px;border-radius:28px;justify-content:center;font-weight:800}
+}
