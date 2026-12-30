@@ -613,8 +613,13 @@ function App() {
 
   const saveManualActivity = () => {
     if (activityTypeChoice === "Run") {
-      const distNum = parseFloat(manualDist) || 1.0;
-      const durSecs = (parseFloat(manualDurationMins) || 15) * 60;
+      const distNum = Number(manualDist);
+      const durationMins = Number(manualDurationMins);
+      if (!Number.isFinite(distNum) || distNum <= 0 || !Number.isFinite(durationMins) || durationMins <= 0) {
+        setAlertMessage("Enter a valid distance and duration greater than zero.");
+        return;
+      }
+      const durSecs = durationMins * 60;
       const runItem = {
         id: editingActivityId || ("run_m_" + Date.now()),
         date: selectedDate,
@@ -633,7 +638,12 @@ function App() {
         setWorkouts(prev => [runItem, ...prev]);
       }
     } else {
-      const durSecs = (parseFloat(gymDurationMins) || 45) * 60;
+      const durationMins = Number(gymDurationMins);
+      if (!Number.isFinite(durationMins) || durationMins <= 0) {
+        setAlertMessage("Gym duration must be greater than zero.");
+        return;
+      }
+      const durSecs = durationMins * 60;
       const gymItem = {
         id: editingActivityId || ("gym_" + Date.now()),
         date: selectedDate,
@@ -1045,12 +1055,24 @@ function App() {
         </div>
         <div className="muscle-grid">
           {muscleGroups.map((part, i) => (
-            <button key={part} className="muscle-card" onClick={() => { setGymBodyPart(part); openAddModalForDate(dateKey(today)); }}>
+            <button key={part} className="muscle-card" onClick={() => { setGymBodyPart(part); openAddModalForDate(dateKey(new Date())); }}>
               <span>{muscleIcons[i]}</span>
               <b>{part}</b>
               <small>Plan session + exercises</small>
             </button>
           ))}
+        </div>
+        <div className="panel" style={{ marginTop: "18px" }}>
+          <div className="panel-head"><div><div className="eyebrow">GYM LOG</div><h3>Saved Gym Sessions</h3></div></div>
+          {workouts.filter(w => w.type === "Gym").length ? workouts.filter(w => w.type === "Gym").map(w => (
+            <div key={w.id} className="attempt-row" style={{ gridTemplateColumns: "100px 1fr auto auto", gap: "12px" }}>
+              <span>{w.date}</span><b>{w.title}</b><small>{fmt(w.duration)}</small>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button className="map-ctrl-btn" title="Edit gym session" onClick={() => openEditModal(w)}><Edit3 size={13}/></button>
+                <button className="map-ctrl-btn" title="Delete gym session" onClick={() => setDeletingActivityId(w.id)}><Trash2 size={13}/></button>
+              </div>
+            </div>
+          )) : <div className="empty">No gym sessions saved yet.</div>}
         </div>
       </section>}
 
@@ -1134,7 +1156,19 @@ function App() {
                 {muscleGroups.map(m => <option key={m}>{m}</option>)}
               </select>
               <label style={{ fontSize: "11px" }}>Duration (Minutes)</label>
-              <input type="number" value={gymDurationMins} onChange={e => setGymDurationMins(e.target.value)} style={{ background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "8px", padding: "8px" }}/>
+              <input type="number" min="1" value={gymDurationMins} onChange={e => setGymDurationMins(e.target.value)} style={{ background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "8px", padding: "8px" }}/>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "6px" }}>
+                <b style={{ fontSize: "12px" }}>Exercises</b>
+                <button className="secondary" type="button" onClick={() => setGymExercises(prev => [...prev, { name: "", sets: [{ reps: 10, weight: 0 }] }])}>+ Add Exercise</button>
+              </div>
+              {gymExercises.map((exercise, index) => (
+                <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 65px 75px 30px", gap: "6px", alignItems: "center", background: "#131b17", padding: "8px", borderRadius: "8px" }}>
+                  <input aria-label={"Exercise " + (index + 1)} value={exercise.name} placeholder="Exercise name" onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} style={{ minWidth: 0, background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                  <input aria-label="Reps" type="number" min="0" value={exercise.sets?.[0]?.reps ?? 0} onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: [{ ...(item.sets?.[0] || {}), reps: Number(e.target.value) }] } : item))} style={{ width: "100%", background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                  <input aria-label="Weight in kg" type="number" min="0" step="0.5" value={exercise.sets?.[0]?.weight ?? 0} onChange={e => setGymExercises(prev => prev.map((item, i) => i === index ? { ...item, sets: [{ ...(item.sets?.[0] || {}), weight: Number(e.target.value) }] } : item))} style={{ width: "100%", background: "#19251f", color: "#edf4ed", border: "1px solid #33463b", borderRadius: "6px", padding: "7px" }}/>
+                  <button className="map-ctrl-btn" type="button" aria-label="Remove exercise" onClick={() => setGymExercises(prev => prev.filter((_, i) => i !== index))}><Trash2 size={13}/></button>
+                </div>
+              ))}
             </div>
           )}
 
