@@ -190,3 +190,36 @@ body{margin:0;min-width:320px}
   .muscle-grid{gap:8px}
   .muscle-card{padding:14px}
 }
+
+/* Glossy, colorful dashboard cards */
+.dashboard-page{padding-bottom:24px}
+.dashboard-welcome{min-height:238px;border:1px solid #36506a;border-radius:24px;padding:32px 38px;background:radial-gradient(circle at 78% 35%,rgba(68,135,255,.48),transparent 30%),linear-gradient(118deg,#111d39 0%,#172b55 48%,#263e7a 100%);box-shadow:0 18px 48px #0005,inset 0 1px 0 #ffffff35;display:flex;align-items:center;justify-content:space-between;overflow:hidden;position:relative}
+.dashboard-welcome:after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,#ffffff0b 55%,transparent 72%);pointer-events:none}
+.dashboard-welcome h2{font:800 34px/1.15 Manrope;margin:13px 0 10px;color:#fff;letter-spacing:-.8px}
+.dashboard-welcome h2 span{background:linear-gradient(90deg,#a8f4ff,#d3ff8c);-webkit-background-clip:text;background-clip:text;color:transparent}
+.dashboard-welcome p{font-size:13px;color:#c5d5f3;margin:0}
+.welcome-art{width:230px;height:170px;position:relative;display:grid;place-items:center;color:#d7ff9a;filter:drop-shadow(0 12px 22px #0007)}
+.welcome-art>svg{z-index:1;transform:rotate(-18deg);stroke-width:1.8}
+.welcome-art span{position:absolute;bottom:2px;font:800 10px Manrope;letter-spacing:4px;color:#a9d9ff}
+.welcome-glow{position:absolute;width:155px;height:155px;border-radius:50%;background:radial-gradient(circle,#8df4ff55,#7a85ff22 55%,transparent 72%);box-shadow:0 0 55px #71a8ff55}
+.section-heading{display:flex;align-items:end;justify-content:space-between;margin:28px 2px 14px}
+.section-heading h3{font:800 20px Manrope;margin:5px 0 0;color:#f5f8ff}
+.section-heading>span{font-size:10px;color:#8396b7}
+.action-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+.action-card{min-height:142px;border:1px solid #ffffff30;border-radius:19px;padding:20px;display:flex;align-items:center;gap:14px;text-align:left;color:white;cursor:pointer;position:relative;overflow:hidden;box-shadow:0 12px 28px #0004,inset 0 1px 0 #ffffff65;transition:transform .2s ease,box-shadow .2s ease,filter .2s ease}
+.action-card:before{content:"";position:absolute;inset:0;background:linear-gradient(130deg,#ffffff30,transparent 42%,#00000020);pointer-events:none}
+.action-card:after{content:"";position:absolute;width:125px;height:125px;right:-35px;top:-58px;border-radius:50%;background:#ffffff22;filter:blur(2px)}
+.action-card:hover{transform:translateY(-4px);box-shadow:0 18px 34px #0006,inset 0 1px 0 #ffffff80;filter:saturate(1.12)}
+.action-run{background:linear-gradient(135deg,#0b9e83,#075b75 58%,#123e70)}
+.action-target{background:linear-gradient(135deg,#f5a623,#e45c36 58%,#a82d52)}
+.action-calendar{background:linear-gradient(135deg,#4778f5,#4c4ac5 60%,#342d83)}
+.action-gym{background:linear-gradient(135deg,#a34bd6,#7138b4 58%,#402a83)}
+.action-history{background:linear-gradient(135deg,#168fc0,#17618d 58%,#253f80)}
+.action-icon{width:57px;height:57px;flex:0 0 57px;border-radius:17px;display:grid;place-items:center;background:linear-gradient(145deg,#ffffff55,#ffffff12);border:1px solid #ffffff60;box-shadow:0 7px 18px #0003,inset 0 1px 0 #ffffff80;color:#fff}
+.action-copy{display:flex;flex-direction:column;gap:7px;min-width:0;position:relative;z-index:1}
+.action-copy b{font:800 17px Manrope;color:#fff}
+.action-copy small{font-size:10px;line-height:1.5;color:#ffffffd9}
+.action-arrow{margin-left:auto;align-self:flex-end;display:grid;place-items:center;color:#fff9;position:relative;z-index:1}
+.stats-heading{margin-top:30px}
+@media(max-width:960px){.action-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.dashboard-welcome{min-height:210px;padding:24px 20px}.dashboard-welcome h2{font-size:26px}.welcome-art{width:90px;height:120px}.welcome-art>svg{width:52px}.welcome-art span{font-size:7px;letter-spacing:2px;white-space:nowrap}.action-card-grid{grid-template-columns:1fr;gap:11px}.action-card{min-height:112px;padding:16px}.section-heading{margin-top:23px}.section-heading>span{display:none}}
