@@ -788,21 +788,34 @@ function App() {
       </header>
 
       {/* OVERVIEW TAB */}
-      {tab === "Overview" && <section className="page">
-        <div className="hero">
+      {tab === "Overview" && <section className="page dashboard-page">
+        <div className="dashboard-welcome">
           <div>
-            <div className="eyebrow light">RUNFIT PRIORITY GPS ENGINE</div>
-            <h2>Start Running<br/>or Target Run.</h2>
-            <p>Immediate normal runs or the 3-step Target Run workflow with single CONNECT GPS permission control.</p>
-            <button className="primary" onClick={() => { setTab("Run"); setRunMode("Landing"); }}>
-              <Footprints size={16}/> Go to Running Screen
-            </button>
+            <div className="eyebrow light">YOUR NEXT WORKOUT STARTS HERE</div>
+            <h2>Move with purpose.<br/><span>Make every run count.</span></h2>
+            <p>Track your runs, chase a target, and keep your training on track.</p>
           </div>
-          <div className="hero-art">
-            <div className="orbit orbit-one"/><div className="orbit orbit-two"/>
-            <Footprints size={76}/><span>RUNFIT</span>
-          </div>
+          <div className="welcome-art"><div className="welcome-glow"/><Footprints size={88}/><span>LET'S MOVE</span></div>
         </div>
+        <div className="section-heading"><div><div className="eyebrow">QUICK ACCESS</div><h3>Choose your activity</h3></div><span>Pick a card to get started</span></div>
+        <div className="action-card-grid">
+          <button className="action-card action-run" onClick={() => { setTab("Run"); setRunMode("Landing"); setActiveRunType("Normal"); }}>
+            <span className="action-icon"><Footprints size={27}/></span><span className="action-copy"><b>Start Run</b><small>Start a GPS-tracked free run</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
+          </button>
+          <button className="action-card action-target" onClick={() => { setTab("Run"); setRunMode("Wizard"); setActiveRunType("Target"); setWizardStep(1); }}>
+            <span className="action-icon"><Target size={27}/></span><span className="action-copy"><b>Target Run</b><small>Set a distance or time goal</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
+          </button>
+          <button className="action-card action-calendar" onClick={() => setTab("Calendar")}>
+            <span className="action-icon"><CalendarDays size={27}/></span><span className="action-copy"><b>Calendar</b><small>View your workout schedule</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
+          </button>
+          <button className="action-card action-gym" onClick={() => setTab("Gym")}>
+            <span className="action-icon"><Dumbbell size={27}/></span><span className="action-copy"><b>Gym</b><small>Record strength sessions</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
+          </button>
+          <button className="action-card action-history" onClick={() => setTab("History")}>
+            <span className="action-icon"><History size={27}/></span><span className="action-copy"><b>History & Stats</b><small>Review progress and past workouts</small></span><span className="action-arrow"><ArrowRight size={19}/></span>
+          </button>
+        </div>
+        <div className="section-heading stats-heading"><div><div className="eyebrow">TRAINING SNAPSHOT</div><h3>Your weekly progress</h3></div></div>
         <div className="metric-grid">
           <Metric icon={Footprints} label="This week" value={dashboardStats.distanceKm.toFixed(2) + " km"} sub="Recorded running distance"/>
           <Metric icon={Clock3} label="Run time" value={fmt(dashboardStats.durationSecs)} sub="Recorded running time"/>
