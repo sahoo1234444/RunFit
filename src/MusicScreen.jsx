@@ -21,6 +21,11 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
   const [activePlaylist, setActivePlaylist] = useState("");
   const [nowPlaying, setNowPlaying] = useState(() => { try { return JSON.parse(localStorage.getItem("runfit_music_now") || "null"); } catch { return null; } });
   const [playing, setPlaying] = useState(false);
+  const youtubeFrameRef = useRef(null);
+  const sendYouTubeCommand = command => {
+    const frame = youtubeFrameRef.current;
+    if (frame?.contentWindow) frame.contentWindow.postMessage(JSON.stringify({ event: "command", func: command, args: [] }), "https://www.youtube-nocookie.com");
+  };
   const [notice, setNotice] = useState("");
   const [locked, setLocked] = useState(false);
   const taps = useRef([]);
@@ -29,9 +34,9 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
   useEffect(() => {
     const serialized = JSON.stringify(library);
     localStorage.setItem(STORE_KEY, serialized);
-    if (window.RunFitNative?.hasStorageFolder?.()) {
+    if (window.RunFitNative?.saveMusicLibrary) {
       const saved = window.RunFitNative.saveMusicLibrary(serialized);
-      if (!saved) setNotice("Music library could not be saved. Check RunFit folder permission.");
+      if (!saved) setNotice("Music library could not be saved to device storage.");
     }
   }, [library]);
 
@@ -135,8 +140,8 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
         <div className="music-track-list">{(playlist?.tracks || []).map((track, index) => <div className="music-track" key={track.id}><div className="music-track-icon">{track.type?.startsWith("youtube") ? <Youtube/> : <Music2/>}</div><div className="music-track-info"><b>{String(index + 1).padStart(2, "0")}. {track.title || track.name}</b><small>{track.type?.startsWith("youtube") ? "YouTube · foreground playback" : "Local audio · background playback"}</small></div><button className="icon-btn" aria-label="Play track" onClick={() => playTrack(track)}><Play size={17}/></button><button className="icon-btn" aria-label="Remove track" onClick={() => removeTrack(track.id)}><Trash2 size={16}/></button></div>)}</div>
       </div>
     </div>
-    {(activeVideo || activePlaylist) && <div className="panel youtube-panel"><div className="panel-head"><h3>YouTube Player</h3></div><div className="youtube-frame"><iframe title="YouTube video player" src={activeVideo ? "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(activeVideo) + (activePlaylist ? "?list=" + encodeURIComponent(activePlaylist) : "?playsinline=1&rel=0") : "https://www.youtube-nocookie.com/embed/videoseries?list=" + encodeURIComponent(activePlaylist) + "&playsinline=1&rel=0"} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen/></div></div>}
-    <div className="music-now-playing"><div className="music-track-icon"><Music2/></div><div className="music-track-info"><b>{nowPlaying?.title || nowPlaying?.name || "Nothing playing"}</b><small>{nowPlaying?.type?.startsWith("youtube") ? "YouTube · foreground" : nowPlaying ? (playing ? "Local music · playing in background" : "Local music · paused") : "Choose a track"}</small></div><button className="icon-btn" onClick={() => { onPauseLocal?.(); setPlaying(false); }}><Pause size={17}/></button><button className="icon-btn" onClick={() => { onResumeLocal?.(); setPlaying(true); }}><Play size={17}/></button><button className="icon-btn" onClick={() => { onStopLocal?.(); setPlaying(false); }}><SkipForward size={17}/></button></div>
+    {(activeVideo || activePlaylist) && <div className="panel youtube-panel"><div className="panel-head"><h3>YouTube Player</h3></div><div className="youtube-frame"><iframe ref={youtubeFrameRef} title="YouTube video player" src={activeVideo ? "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(activeVideo) + (activePlaylist ? "?list=" + encodeURIComponent(activePlaylist) : "?playsinline=1&rel=0") + "&enablejsapi=1&origin=https%3A%2F%2Fappassets.androidplatform.net" : "https://www.youtube-nocookie.com/embed/videoseries?list=" + encodeURIComponent(activePlaylist) + "&playsinline=1&rel=0&enablejsapi=1&origin=https%3A%2F%2Fappassets.androidplatform.net"} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen/></div></div>}
+    <div className="music-now-playing"><div className="music-track-icon"><Music2/></div><div className="music-track-info"><b>{nowPlaying?.title || nowPlaying?.name || "Nothing playing"}</b><small>{nowPlaying?.type?.startsWith("youtube") ? "YouTube · foreground" : nowPlaying ? (playing ? "Local music · playing in background" : "Local music · paused") : "Choose a track"}</small></div><button className="icon-btn" aria-label="Pause" onClick={() => { if (nowPlaying?.type?.startsWith("youtube")) sendYouTubeCommand("pauseVideo"); else onPauseLocal?.(); setPlaying(false); }}><Pause size={17}/></button><button className="icon-btn" aria-label="Play" onClick={() => { if (nowPlaying?.type?.startsWith("youtube")) sendYouTubeCommand("playVideo"); else onResumeLocal?.(); setPlaying(true); }}><Play size={17}/></button><button className="icon-btn" aria-label="Next" onClick={() => { if (nowPlaying?.type?.startsWith("youtube")) sendYouTubeCommand("nextVideo"); else onStopLocal?.(); setPlaying(false); }}><SkipForward size={17}/></button></div>
     {locked && <div className="music-lock-overlay"><div className="music-lock-message"><Lock size={44}/><strong>SCREEN LOCKED</strong><span>Double-tap or triple-tap anywhere to unlock</span></div></div>}
   </section>;
 }
