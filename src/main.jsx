@@ -192,6 +192,8 @@ function App() {
   const [deletingActivityId, setDeletingActivityId] = useState(null);
 
   const watchIdRef = useRef(null);
+  const gpsStartPendingRef = useRef(false);
+  const pendingRunModeRef = useRef("Normal");
   const timerRef = useRef(null);
   const lastAcceptedPointRef = useRef(null);
   const elapsedBaseRef = useRef(0);
@@ -529,8 +531,32 @@ function App() {
     setTargetReached(false);
     setTargetReachedDuration(null);
     setAlarms(prev => resetAlarmProgress(prev));
-    if (!startGpsWatch()) { setRunning(false); setRunMode("Landing"); }
+    if (!startGpsWatch()) {
+      setRunning(false);
+      setRunMode("Landing");
+      if (window.RunFitNative?.startTracking && gpsStatus === "Permission Denied") {
+        gpsStartPendingRef.current = true;
+        pendingRunModeRef.current = mode;
+        setAlertMessage("Grant location permission. RunFit will start tracking automatically when permission is approved.");
+      }
+    }
   };
+
+  useEffect(() => {
+    const onLocationPermission = (event) => {
+      const granted = Boolean(event.detail?.granted);
+      if (granted && gpsStartPendingRef.current) {
+        gpsStartPendingRef.current = false;
+        startNormalRun(pendingRunModeRef.current);
+      } else if (!granted) {
+        gpsStartPendingRef.current = false;
+        setGpsStatus("Permission Denied");
+        setAlertMessage("Location permission was not granted. Allow precise location to track your run.");
+      }
+    };
+    window.addEventListener("runfit-location-permission", onLocationPermission);
+    return () => window.removeEventListener("runfit-location-permission", onLocationPermission);
+  });
 
   const confirmAndStartTargetRun = () => {
     if (!Number.isFinite(activeTargetDetails.value) || activeTargetDetails.value <= 0) {
@@ -543,7 +569,7 @@ function App() {
   const pauseRun = () => {
     if (!running || paused) return;
     if (elapsedStartedAtRef.current !== null) {
-      elapsedBaseRef.current += Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+      elapsedBaseRef.current += Math.floor((performance.now() - elapsedStartedAtRef.current) / 1000);
       setElapsed(elapsedBaseRef.current);
       elapsedStartedAtRef.current = null;
     }
@@ -559,7 +585,7 @@ function App() {
   const resumeRun = () => {
     if (!running || !paused) return;
     if (!startGpsWatch()) return;
-    elapsedStartedAtRef.current = Date.now();
+    elapsedStartedAtRef.current = performance.now();
     setPaused(false);
   };
 
