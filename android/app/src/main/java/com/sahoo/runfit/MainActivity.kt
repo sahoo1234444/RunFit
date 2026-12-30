@@ -109,5 +109,17 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_LOCATION) {
+            val granted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            web.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('runfit-location-permission',{detail:{granted:$granted}}));",
+                null
+            )
+        }
+    }
+
     companion object { private const val REQUEST_FOLDER = 401; private const val REQUEST_LOCATION = 402 }
 }
