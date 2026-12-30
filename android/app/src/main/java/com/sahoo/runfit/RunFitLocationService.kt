@@ -7,10 +7,12 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import com.google.android.gms.location.*
 
 class RunFitLocationService : Service() {
     private lateinit var client: FusedLocationProviderClient
+    private var wakeLock: PowerManager.WakeLock? = null
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             result.locations.forEach { location ->
@@ -31,6 +33,8 @@ class RunFitLocationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_START) {
             startForeground(NOTIFICATION_ID, notification())
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RunFit::GpsTracking").apply { setReferenceCounted(false); acquire() }
             val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L)
                 .setMinUpdateDistanceMeters(2f).build()
             try { client.requestLocationUpdates(request, callback, mainLooper) } catch (_: SecurityException) { stopSelf() }
@@ -40,6 +44,8 @@ class RunFitLocationService : Service() {
 
     override fun onDestroy() {
         if (::client.isInitialized) client.removeLocationUpdates(callback)
+        if (wakeLock?.isHeld == true) wakeLock?.release()
+        wakeLock = null
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
