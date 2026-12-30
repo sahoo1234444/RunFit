@@ -89,7 +89,8 @@ function App() {
         }
       }
       const value = saved ? JSON.parse(saved) : [];
-      return Array.isArray(value) ? value : [];
+      if (!Array.isArray(value)) { storageLoadFailedRef.current = true; return []; }
+      return value;
     } catch (e) {
       console.error("Unable to load saved RunFit workouts", e);
       storageLoadFailedRef.current = true;
