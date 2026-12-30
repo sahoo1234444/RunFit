@@ -1,0 +1,58 @@
+name: Signing Key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  generate-signing-key:
+    name: Generate Android signing key
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate a new private signing keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p signing-bundle
+          STORE_PASSWORD="$(openssl rand -hex 24)"
+          KEY_PASSWORD="$(openssl rand -hex 24)"
+          KEY_ALIAS="runfit-release"
+          keytool -genkeypair \
+            -keystore signing-bundle/runfit-release.jks \
+            -storetype JKS \
+            -storepass "$STORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -alias "$KEY_ALIAS" \
+            -keyalg RSA \
+            -keysize 4096 \
+            -validity 10000 \
+            -dname "CN=RunFit, OU=Android, O=RunFit, L=Bhubaneswar, ST=Odisha, C=IN"
+          cat > signing-bundle/SIGNING-CREDENTIALS.txt <<EOF
+          RunFit Android Signing Key
+          Keep this file and runfit-release.jks private and backed up.
+
+          Keystore file: runfit-release.jks
+          Keystore type: JKS
+          Keystore password: $STORE_PASSWORD
+          Key alias: $KEY_ALIAS
+          Key password: $KEY_PASSWORD
+
+          GitHub Actions Secrets to configure:
+          ANDROID_KEYSTORE_BASE64 = Base64-encode the complete runfit-release.jks file
+          ANDROID_KEYSTORE_PASSWORD = the Keystore password above
+          ANDROID_KEY_ALIAS = $KEY_ALIAS
+          ANDROID_KEY_PASSWORD = the Key password above
+          EOF
+          chmod 600 signing-bundle/runfit-release.jks signing-bundle/SIGNING-CREDENTIALS.txt
+          (cd signing-bundle && zip -q ../RunFit-Signing-Key.zip runfit-release.jks SIGNING-CREDENTIALS.txt)
+          echo "Signing keystore generated and ZIP bundle prepared."
+      - name: Upload signing key ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RunFit-Signing-Key
+          path: RunFit-Signing-Key.zip
+          if-no-files-found: error
+          retention-days: 7

@@ -15,6 +15,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,13 +40,24 @@ class MainActivity : Activity() {
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        web.webViewClient = WebViewClient()
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: android.webkit.WebResourceRequest
+            ): android.webkit.WebResourceResponse? {
+                return assetLoader.shouldInterceptRequest(request.url)
+                    ?: super.shouldInterceptRequest(view, request)
+            }
+        }
         web.webChromeClient = WebChromeClient()
         web.addJavascriptInterface(NativeBridge(), "RunFitNative")
         setContentView(web)
         val filter = IntentFilter(RunFitLocationService.ACTION_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(locationReceiver, filter, RECEIVER_NOT_EXPORTED) else registerReceiver(locationReceiver, filter)
-        web.loadUrl("file:///android_asset/www/index.html")
+        web.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
     }
 
     override fun onDestroy() {
@@ -142,6 +154,12 @@ class MainActivity : Activity() {
     private inner class NativeBridge {
         @JavascriptInterface fun isAvailable(): Boolean = true
         @JavascriptInterface fun hasStorageFolder(): Boolean = try { ensureRunFitFolders() } catch (_: Exception) { false }
+        @JavascriptInterface fun requestNotificationPermission(): Boolean {
+            if (Build.VERSION.SDK_INT < 33) return true
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return true
+            runOnUiThread { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS) }
+            return false
+        }
         @JavascriptInterface fun storageStatus(): String {
             val root = runFitRoot(false)
             return when {
@@ -159,6 +177,14 @@ class MainActivity : Activity() {
         }
         @JavascriptInterface fun saveBackup(json: String): Boolean = saveBackupSafely(json)
         @JavascriptInterface fun loadBackup(): String = loadBestBackup()
+        @JavascriptInterface fun createMusicFolder(name: String): Boolean {
+            val root = runFitRoot(true) ?: return false
+            val music = root.findFile("Music") ?: root.createDirectory("Music") ?: return false
+            val safeName = name.trim().replace("/", "_").replace("\\", "_").replace(":", "_").take(64)
+            if (safeName.isBlank()) return false
+            val existing = music.findFile(safeName)
+            return existing?.isDirectory ?: (music.createDirectory(safeName) != null)
+        }
         @JavascriptInterface fun saveMusicLibrary(json: String): Boolean {
             val root = runFitRoot(false) ?: return false
             val music = root.findFile("Music") ?: return false
@@ -167,6 +193,13 @@ class MainActivity : Activity() {
         @JavascriptInterface fun loadMusicLibrary(): String {
             val root = runFitRoot(false) ?: return ""
             return readText(root.findFile("Music")?.findFile("library.json")) ?: ""
+        }
+        @JavascriptInterface fun playLocalQueue(queueJson: String, startIndex: Int) {
+            val intent = Intent(this@MainActivity, RunFitMusicService::class.java)
+                .setAction(RunFitMusicService.ACTION_PLAY_QUEUE)
+                .putExtra(RunFitMusicService.EXTRA_QUEUE, queueJson)
+                .putExtra(RunFitMusicService.EXTRA_INDEX, startIndex)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         }
         @JavascriptInterface fun startTracking(): Boolean {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
@@ -181,8 +214,8 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stopTracking() {
             stopService(Intent(this@MainActivity, RunFitLocationService::class.java))
         }
-        @JavascriptInterface fun pickLocalMusic(category: String) {
-            prefs.edit().putString("music_import_category", category).apply()
+        @JavascriptInterface fun pickLocalMusic(category: String, folderName: String) {
+            prefs.edit().putString("music_import_category", category).putString("music_import_folder", folderName).apply()
             runOnUiThread {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -229,8 +262,10 @@ class MainActivity : Activity() {
             val root = runFitRoot(true)
             val musicRoot = root?.findFile("Music")
             val category = prefs.getString("music_import_category", "running") ?: "running"
-            val subfolder = if (category.equals("running", true)) "Running" else if (category.equals("workout", true)) "Workout" else "Playlists"
-            val musicDir = musicRoot?.findFile(subfolder) ?: musicRoot?.createDirectory(subfolder)
+            val subfolder = prefs.getString("music_import_folder", null)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (category.equals("running", true)) "Running" else if (category.equals("workout", true)) "Workout" else "Playlists"
+            val safeFolder = subfolder.replace("/", "_").replace("\\", "_").replace(":", "_").take(64)
+            val musicDir = musicRoot?.findFile(safeFolder) ?: musicRoot?.createDirectory(safeFolder)
             if (musicDir == null) {
                 web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-music-error',{detail:{message:'Set up RunFit storage before importing audio.'}}));", null)
                 return
@@ -283,11 +318,16 @@ class MainActivity : Activity() {
                 checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
             web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-location-permission',{detail:{granted:$granted}}));", null)
         }
+        else if (requestCode == REQUEST_NOTIFICATIONS) {
+            val granted = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-notification-permission',{detail:{granted:$granted}}));", null)
+        }
     }
 
     companion object {
         private const val REQUEST_FOLDER = 401
         private const val REQUEST_LOCATION = 402
         private const val REQUEST_AUDIO = 403
+        private const val REQUEST_NOTIFICATIONS = 404
     }
 }
