@@ -72,6 +72,7 @@ function getDistanceFromLatLonInKm(lat1, lon1, lat2, lon2) {
 }
 
 function App() {
+  const storageLoadFailedRef = useRef(false);
   const [tab, setTab] = useState("Overview");
   
   // Persistent workouts state
@@ -82,12 +83,17 @@ function App() {
       return Array.isArray(value) ? value : [];
     } catch (e) {
       console.error("Unable to load saved RunFit workouts", e);
+      storageLoadFailedRef.current = true;
       return [];
     }
   });
 
   const [storageError, setStorageError] = useState("");
   useEffect(() => {
+    if (storageLoadFailedRef.current) {
+      setStorageError("Saved workout data could not be read. It has been protected from automatic overwrite. Recover the original data before continuing.");
+      return;
+    }
     try {
       localStorage.setItem("runfit_workouts", JSON.stringify(workouts));
       setStorageError("");
@@ -139,6 +145,7 @@ function App() {
   const [followUser, setFollowUser] = useState(true);
   const [splits, setSplits] = useState([]);
   const [targetReached, setTargetReached] = useState(false);
+  const [targetReachedDuration, setTargetReachedDuration] = useState(null);
   const [alertMessage, setAlertMessage] = useState("");
 
   // Result state
@@ -176,8 +183,8 @@ function App() {
       w.type === "Run" && w.source === "GPS" && w.targetType === "Distance" &&
       w.targetReached === true && Math.abs(Number(w.targetValue) - targetKm) < 0.005
     );
-    const valid = attempts.filter(w => Number.isFinite(Number(w.duration)) && Number(w.duration) > 0);
-    const times = valid.map(w => Number(w.duration));
+    const valid = attempts.filter(w => Number.isFinite(Number(w.targetReachedDuration ?? w.duration)) && Number(w.targetReachedDuration ?? w.duration) > 0);
+    const times = valid.map(w => Number(w.targetReachedDuration ?? w.duration));
     if (!times.length) return { fastest: 0, slowest: 0, average: 0, fastDate: "No attempts yet", slowDate: "No attempts yet", count: 0 };
     const fastest = Math.min(...times), slowest = Math.max(...times);
     return {
@@ -238,8 +245,8 @@ function App() {
             },
             layers: [{ id: 'carto-dark-layer', type: 'raster', source: 'carto-dark', minzoom: 0, maxzoom: 19 }]
           },
-          center: [77.2090, 28.6139],
-          zoom: 15
+          center: currentLocation ? [currentLocation.lng, currentLocation.lat] : [0, 0],
+          zoom: currentLocation ? 15 : 2
         });
 
         map.on('load', () => {
@@ -263,7 +270,7 @@ function App() {
     }
 
     return () => {
-      if (runMode !== "Active" && mapRef.current) {
+      if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
         markerRef.current = null;
@@ -318,7 +325,8 @@ function App() {
           const intervalSecs = Number(alarm.intervalSeconds) || 300;
           const last = Number(alarm.lastTriggered) || 0;
           if (nextElapsed >= intervalSecs && Math.floor(nextElapsed / intervalSecs) > Math.floor(last / intervalSecs)) {
-            alarm.lastTriggered = Math.floor(nextElapsed / intervalSecs) * intervalSecs;
+            const triggeredAt = Math.floor(nextElapsed / intervalSecs) * intervalSecs;
+            setAlarms(prev => prev.map(item => item.id === alarm.id ? { ...item, lastTriggered: triggeredAt } : item));
             triggerAlarmNotification("Time Alarm: " + alarm.label + " reached (" + fmt(nextElapsed) + ")", alarm);
           }
         });
@@ -356,7 +364,7 @@ function App() {
       let nextThreshold = (Number(alarm.lastTriggeredKm) || 0) + intervalKm;
       let triggers = 0;
       while (distance >= nextThreshold && triggers < 20) {
-        alarm.lastTriggeredKm = nextThreshold;
+        setAlarms(prev => prev.map(item => item.id === alarm.id ? { ...item, lastTriggeredKm: nextThreshold } : item));
         triggerAlarmNotification("Distance Alarm: " + alarm.label + " passed (" + nextThreshold.toFixed(2) + " km)", alarm);
         nextThreshold += intervalKm;
         triggers += 1;
@@ -366,9 +374,11 @@ function App() {
     if (activeRunType === "Target" && !targetReached) {
       if (activeTargetDetails.type === "Distance" && distance >= activeTargetDetails.value) {
         setTargetReached(true);
+        setTargetReachedDuration(elapsed);
         triggerAlarmNotification(`Target Reached! ${activeTargetDetails.label} completed successfully!`, { speech: true, vibration: true });
       } else if (activeTargetDetails.type === "Time" && (elapsed / 60) >= activeTargetDetails.value) {
         setTargetReached(true);
+        setTargetReachedDuration(Math.round(activeTargetDetails.value * 60));
         triggerAlarmNotification(`Target Reached! Time goal of ${activeTargetDetails.label} completed!`, { speech: true, vibration: true });
       }
     }
@@ -385,7 +395,8 @@ function App() {
     if (alarmSettings.vibration && 'vibrate' in navigator) {
       try { navigator.vibrate([200, 100, 200]); } catch (e) {}
     }
-    setTimeout(() => setAlertMessage(""), 5000);
+    window.clearTimeout(triggerAlarmNotification.timeoutId);
+    triggerAlarmNotification.timeoutId = window.setTimeout(() => setAlertMessage(""), 5000);
   };
 
   // SINGLE CONNECT GPS BUTTON HANDLER (Handles permission, recovery, location services check, and GPS provider start)
@@ -487,6 +498,8 @@ function App() {
     lastAcceptedPointRef.current = null;
     setSplits([]);
     setTargetReached(false);
+    setTargetReachedDuration(null);
+    setAlarms(prev => prev.map(alarm => ({ ...alarm, lastTriggered: 0, lastTriggeredKm: 0 })));
     if (!startGpsWatch()) setRunning(false);
   };
 
@@ -557,7 +570,8 @@ function App() {
       targetType: isTargetRun ? activeTargetDetails.type : null,
       targetValue: isTargetRun ? activeTargetDetails.value : null,
       targetLabel: isTargetRun ? activeTargetDetails.label : null,
-      targetReached: isTargetRun && targetReached
+      targetReached: isTargetRun && targetReached,
+      targetReachedDuration: isTargetRun && targetReached ? targetReachedDuration : null
     };
     setWorkouts(prev => [newWorkout, ...prev]);
     setSelectedDate(newWorkout.date);
@@ -600,10 +614,14 @@ function App() {
   };
 
   // Calendar manual activity handlers
-  const openAddModalForDate = (dateStr) => {
+  const openAddModalForDate = (dateStr, type = "Run", bodyPart = "Chest") => {
     setSelectedDate(dateStr);
     setEditingActivityId(null);
-    setActivityTypeChoice("Run");
+    setActivityTypeChoice(type);
+    setGymBodyPart(bodyPart);
+    setGymSessionTitle(bodyPart + " Workout");
+    setGymDurationMins("45");
+    setGymExercises([{ name: "", sets: [{ reps: 10, weight: 0 }] }]);
     setManualDist("3.0");
     setManualDurationMins("18");
     setManualNote("Manual road run");
@@ -674,15 +692,20 @@ function App() {
         return;
       }
       const durSecs = durationMins * 60;
+      const cleanedExercises = gymExercises.map(ex => ({ name: String(ex.name || "").trim(), sets: (ex.sets || []).map(set => ({ reps: Number(set.reps), weight: Number(set.weight) })) }));
+      if (!gymSessionTitle.trim() || !cleanedExercises.length || cleanedExercises.some(ex => !ex.name || !ex.sets.length || ex.sets.some(set => !Number.isFinite(set.reps) || set.reps <= 0 || !Number.isFinite(set.weight) || set.weight < 0))) {
+        setAlertMessage("Enter a session title, exercise names, positive reps and valid weights.");
+        return;
+      }
       const gymItem = {
-        id: editingActivityId || ("gym_" + Date.now()),
+        id: editingActivityId || ("gym_" + (globalThis.crypto?.randomUUID?.() || Date.now())),
         date: selectedDate,
         type: "Gym",
         title: gymSessionTitle,
         bodyPart: gymBodyPart,
         duration: durSecs,
         note: `${gymBodyPart} session with ${gymExercises.length} exercises`,
-        exercises: gymExercises
+        exercises: cleanedExercises
       };
       if (editingActivityId) {
         setWorkouts(prev => prev.map(w => w.id === editingActivityId ? gymItem : w));
@@ -1079,13 +1102,13 @@ function App() {
             <div className="eyebrow">STRENGTH & CONDITIONING</div>
             <h2>Build strength.<br/>Track every rep.</h2>
             <p>Plan muscle groups, record sets and reps, and store in your calendar.</p>
-            <button className="primary" onClick={() => openAddModalForDate(dateKey(today))}><Plus size={16}/> Log Gym Session for Today</button>
+            <button className="primary" onClick={() => openAddModalForDate(dateKey(today), "Gym", gymPart)}><Plus size={16}/> Log Gym Session for Today</button>
           </div>
           <Dumbbell size={92}/>
         </div>
         <div className="muscle-grid">
           {muscleGroups.map((part, i) => (
-            <button key={part} className="muscle-card" onClick={() => { setGymBodyPart(part); openAddModalForDate(dateKey(new Date())); }}>
+            <button key={part} className="muscle-card" onClick={() => openAddModalForDate(dateKey(new Date()), "Gym", part)}>
               <span>{muscleIcons[i]}</span>
               <b>{part}</b>
               <small>Plan session + exercises</small>
