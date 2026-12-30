@@ -952,7 +952,7 @@ function App() {
         )}
 
         {/* GPS STATUS BANNER WITH SINGLE CONNECT GPS BUTTON (NO OPEN SETTINGS BUTTON) */}
-        {(gpsStatus === "Permission Denied" || gpsStatus === "Location Services Disabled" || gpsStatus === "Waiting for GPS Fix" || gpsStatus === "GPS Signal Weak") && (
+        {!running && (gpsStatus === "Permission Denied" || gpsStatus === "Location Services Disabled" || gpsStatus === "Waiting for GPS Fix" || gpsStatus === "GPS Signal Weak") && (
           <div style={{ background: "#1b2420", border: "1px solid #33483c", borderRadius: "14px", padding: "18px 22px", marginBottom: "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "#bef264" }}>
               <Radio size={20} className="animate-pulse"/>
@@ -1121,6 +1121,15 @@ function App() {
         {running && (
           <div className="run-screen-grid">
             <div className="run-main-col">
+              <div className="live-run-summary">
+                <div className="live-run-duration">{fmt(elapsed)}</div>
+                <div className="live-run-duration-label">DURATION</div>
+                <div className="live-run-stats">
+                  <div><strong>{distance.toFixed(2)}</strong><span>DISTANCE (KM)</span></div>
+                  <div><strong>{speedKmh(elapsed, distance)}</strong><span>SPEED (KPH)</span></div>
+                  <div><strong>{(distance * 76.8).toFixed(1)}</strong><span>CALORIES (KCAL)</span></div>
+                </div>
+              </div>
               <div className="map-card">
                 <div className="gps-status-pill">
                   <Radio size={14} className={gpsStatus === "GPS Ready" ? "animate-pulse" : ""}/>
@@ -1141,12 +1150,7 @@ function App() {
                 <div ref={mapContainerRef} className="map-container"/>
               </div>
 
-              <div className="live-metrics-bar">
-                <div className="metric-tile"><small>Distance</small><strong>{distance.toFixed(2)}</strong><span>km</span></div>
-                <div className="metric-tile"><small>Elapsed Time</small><strong>{fmt(elapsed)}</strong><span>{paused ? "Paused" : "Active Clock"}</span></div>
-                <div className="metric-tile"><small>Speed</small><strong>{speedKmh(elapsed, distance)}</strong><span>km/h</span></div>
-                <div className="metric-tile"><small>Average Pace</small><strong>{pace(elapsed, distance)}</strong><span>min/km</span></div>
-              </div>
+
 
               <div className="run-controls-card">
                 <div className="eyebrow">ACTIVE WORKOUT CONTROLS</div>
