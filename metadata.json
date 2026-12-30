@@ -1,0 +1,7 @@
+{
+  "name": "RunFit — GPS Running & Fitness Tracker",
+  "description": "GPS running, gym training, PET preparation, calendar consistency, and performance history.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
