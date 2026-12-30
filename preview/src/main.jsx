@@ -99,6 +99,17 @@ function App() {
 
   const [storageError, setStorageError] = useState("");
   useEffect(() => {
+    const syncNativeBackup = () => {
+      if (window.RunFitNative?.hasStorageFolder?.()) {
+        const ok = window.RunFitNative.saveBackup(JSON.stringify({ version: 1, workouts }));
+        setStorageError(ok ? "" : "Android shared-folder backup failed. Check folder permission and available storage.");
+      }
+    };
+    window.addEventListener("runfit-storage-ready", syncNativeBackup);
+    return () => window.removeEventListener("runfit-storage-ready", syncNativeBackup);
+  }, [workouts]);
+
+  useEffect(() => {
     if (storageLoadFailedRef.current) {
       setStorageError("Saved workout data could not be read. It has been protected from automatic overwrite. Recover the original data before continuing.");
       return;
@@ -336,7 +347,7 @@ function App() {
     if (running && !paused) {
       timerRef.current = setInterval(() => {
         if (elapsedStartedAtRef.current === null) return;
-        const nextElapsed = elapsedBaseRef.current + Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+        const nextElapsed = elapsedBaseRef.current + Math.floor((performance.now() - elapsedStartedAtRef.current) / 1000);
         setElapsed(nextElapsed);
         alarms.filter(a => a.enabled && a.type === "Time").forEach(alarm => {
           const intervalSecs = Number(alarm.intervalSeconds) || 300;
@@ -509,7 +520,7 @@ function App() {
     setPaused(false);
     setElapsed(0);
     elapsedBaseRef.current = 0;
-    elapsedStartedAtRef.current = Date.now();
+    elapsedStartedAtRef.current = performance.now();
     setDistance(0);
     setRouteCoordinates([]);
     lastAcceptedPointRef.current = null;
@@ -517,7 +528,7 @@ function App() {
     setTargetReached(false);
     setTargetReachedDuration(null);
     setAlarms(prev => resetAlarmProgress(prev));
-    if (!startGpsWatch()) setRunning(false);
+    if (!startGpsWatch()) { setRunning(false); setRunMode("Landing"); }
   };
 
   const confirmAndStartTargetRun = () => {
@@ -608,6 +619,10 @@ function App() {
 
   const deleteAlarm = (id) => {
     setAlarms(prev => prev.filter(a => a.id !== id));
+  };
+
+  const toggleAlarmSetting = (id, setting) => {
+    setAlarms(prev => prev.map(alarm => alarm.id === id ? { ...alarm, [setting]: !alarm[setting] } : alarm));
   };
 
   const addCustomAlarm = () => {
@@ -987,6 +1002,8 @@ function App() {
                         <button className="text-button" onClick={() => toggleAlarm(alarm.id)} style={{ color: alarm.enabled ? "#bef264" : "#7a8a7f", fontSize: "11px" }}>
                           {alarm.enabled ? "Enabled" : "Disabled"}
                         </button>
+                        <button className="text-button" title="Toggle voice" onClick={() => toggleAlarmSetting(alarm.id, "speech")} style={{ color: alarm.speech ? "#bef264" : "#7a8a7f" }}>{alarm.speech ? "Voice on" : "Voice off"}</button>
+                        <button className="text-button" title="Toggle vibration" onClick={() => toggleAlarmSetting(alarm.id, "vibration")} style={{ color: alarm.vibration ? "#bef264" : "#7a8a7f" }}>{alarm.vibration ? "Vibrate on" : "Vibrate off"}</button>
                         <button className="map-ctrl-btn" style={{ width: "26px", height: "26px", background: "#3c2020", color: "#f88" }} onClick={() => deleteAlarm(alarm.id)}>
                           <Trash2 size={12}/>
                         </button>
