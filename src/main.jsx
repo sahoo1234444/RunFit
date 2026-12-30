@@ -80,6 +80,14 @@ function App() {
   const [workouts, setWorkouts] = useState(() => {
     try {
       const saved = localStorage.getItem("runfit_workouts");
+      if (!saved && window.RunFitNative?.loadBackup) {
+        const nativeBackup = window.RunFitNative.loadBackup();
+        if (nativeBackup) {
+          const parsed = JSON.parse(nativeBackup);
+          if (Array.isArray(parsed)) return parsed;
+          if (Array.isArray(parsed.workouts)) return parsed.workouts;
+        }
+      }
       const value = saved ? JSON.parse(saved) : [];
       return Array.isArray(value) ? value : [];
     } catch (e) {
@@ -332,9 +340,8 @@ function App() {
         setElapsed(nextElapsed);
         alarms.filter(a => a.enabled && a.type === "Time").forEach(alarm => {
           const intervalSecs = Number(alarm.intervalSeconds) || 300;
-          const last = Number(alarm.lastTriggered) || 0;
-          if (nextElapsed >= intervalSecs && Math.floor(nextElapsed / intervalSecs) > Math.floor(last / intervalSecs)) {
-            const triggeredAt = Math.floor(nextElapsed / intervalSecs) * intervalSecs;
+          const triggeredAt = dueTimeThreshold(nextElapsed, intervalSecs, alarm.lastTriggered);
+          if (triggeredAt !== null) {
             setAlarms(prev => prev.map(item => item.id === alarm.id ? { ...item, lastTriggered: triggeredAt } : item));
             triggerAlarmNotification("Time Alarm: " + alarm.label + " reached (" + fmt(nextElapsed) + ")", alarm);
           }
@@ -491,7 +498,7 @@ function App() {
   };
 
   const startNormalRun = (mode = "Normal") => {
-    if (!navigator.geolocation) {
+    if (!window.RunFitNative?.startTracking && !navigator.geolocation) {
       setGpsStatus("Location Services Disabled");
       setAlertMessage("GPS is unavailable in this browser.");
       return;
@@ -705,7 +712,7 @@ function App() {
       }
       const durSecs = durationMins * 60;
       const cleanedExercises = gymExercises.map(ex => ({ name: String(ex.name || "").trim(), sets: (ex.sets || []).map(set => ({ reps: Number(set.reps), weight: Number(set.weight) })) }));
-      if (!gymSessionTitle.trim() || !cleanedExercises.length || cleanedExercises.some(ex => !ex.name || !ex.sets.length || ex.sets.some(set => !Number.isFinite(set.reps) || set.reps <= 0 || !Number.isFinite(set.weight) || set.weight < 0))) {
+      if (!validateGymSession(gymSessionTitle, cleanedExercises, durationMins)) {
         setAlertMessage("Enter a session title, exercise names, positive reps and valid weights.");
         return;
       }
@@ -746,7 +753,8 @@ function App() {
         </button>
       ))}
       <div className="side-bottom">
-        <div className="sync-dot"/> GPS: {gpsStatus} <small>Single CONNECT GPS Action</small>
+        <div className="sync-dot"/> GPS: {gpsStatus} <small>Native GPS when installed on Android</small>
+        {window.RunFitNative?.chooseStorageFolder && <button className="secondary" style={{ marginTop: "10px", width: "100%", fontSize: "10px", padding: "8px" }} onClick={() => window.RunFitNative.chooseStorageFolder()}>{window.RunFitNative.hasStorageFolder() ? "Change backup folder" : "Choose persistent backup folder"}</button>}
       </div>
     </aside>
 
