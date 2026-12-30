@@ -1218,7 +1218,7 @@ function App() {
             <div><b>Duration:</b> {fmt(viewingActivity.duration)}</div>
             {viewingActivity.type === "Run" && <div><b>Distance:</b> {viewingActivity.distance} km</div>}
             <div><b>Notes:</b> {viewingActivity.note}</div>
-            {viewingActivity.type === "Run" && <RouteReplay coordinates={viewingActivity.route || []}/ >}
+            {viewingActivity.type === "Run" && <RouteReplay coordinates={viewingActivity.route || []}/>}
           </div>
           <button className="primary full" style={{ marginTop: "15px", padding: "10px" }} onClick={() => setViewingActivity(null)}>Close</button>
         </div>
