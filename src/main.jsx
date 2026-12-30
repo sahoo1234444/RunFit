@@ -134,7 +134,8 @@ function App() {
   const [currentLocation, setCurrentLocation] = useState(null);
   const [gpsStatus, setGpsStatus] = useState("Waiting for GPS Fix"); // Permission Denied, Location Services Disabled, Waiting for GPS Fix, GPS Signal Weak, GPS Ready
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
-  const [mapTileStatus, setMapTileStatus] = useState("Loaded");
+  const [mapTileStatus, setMapTileStatus] = useState("Waiting");
+  const [mapRetryKey, setMapRetryKey] = useState(0);
   const [followUser, setFollowUser] = useState(true);
   const [splits, setSplits] = useState([]);
   const [targetReached, setTargetReached] = useState(false);
@@ -253,7 +254,7 @@ function App() {
         markerRef.current = null;
       }
     };
-  }, [tab, runMode]);
+  }, [tab, runMode, mapRetryKey]);
 
   const retryMapTiles = () => {
     setMapTileStatus("Retrying");
@@ -261,7 +262,7 @@ function App() {
       mapRef.current.remove();
       mapRef.current = null;
     }
-    setTimeout(() => setMapTileStatus("Loaded"), 500);
+    setMapRetryKey(value => value + 1);
   };
 
   useEffect(() => {
@@ -295,18 +296,18 @@ function App() {
   useEffect(() => {
     if (running && !paused) {
       timerRef.current = setInterval(() => {
-        setElapsed(v => {
-          const nextElapsed = v + 1;
-          alarms.filter(a => a.enabled && a.type === "Time").forEach(alarm => {
-            const intervalSecs = alarm.intervalSeconds || 300;
-            if (nextElapsed > 0 && nextElapsed % intervalSecs === 0 && nextElapsed !== alarm.lastTriggered) {
-              alarm.lastTriggered = nextElapsed;
-              triggerAlarmNotification(`Time Alarm: ${alarm.label} reached (${fmt(nextElapsed)})`, alarm);
-            }
-          });
-          return nextElapsed;
+        if (elapsedStartedAtRef.current === null) return;
+        const nextElapsed = elapsedBaseRef.current + Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+        setElapsed(nextElapsed);
+        alarms.filter(a => a.enabled && a.type === "Time").forEach(alarm => {
+          const intervalSecs = Number(alarm.intervalSeconds) || 300;
+          const last = Number(alarm.lastTriggered) || 0;
+          if (nextElapsed >= intervalSecs && Math.floor(nextElapsed / intervalSecs) > Math.floor(last / intervalSecs)) {
+            alarm.lastTriggered = Math.floor(nextElapsed / intervalSecs) * intervalSecs;
+            triggerAlarmNotification("Time Alarm: " + alarm.label + " reached (" + fmt(nextElapsed) + ")", alarm);
+          }
         });
-      }, 1000);
+      }, 250);
     } else {
       clearInterval(timerRef.current);
     }
