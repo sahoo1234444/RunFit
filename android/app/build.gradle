@@ -18,6 +18,31 @@ android {
         versionCode 1
         versionName '1.0.0'
     }
+
+    // Release signing is supplied only through GitHub Actions environment variables.
+    // Never commit the keystore or passwords to the repository.
+    signingConfigs {
+        release {
+            def storePath = System.getenv('ANDROID_KEYSTORE_PATH')
+            def storePass = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            def keyAliasValue = System.getenv('ANDROID_KEY_ALIAS')
+            def keyPass = System.getenv('ANDROID_KEY_PASSWORD')
+            if (storePath && storePass && keyAliasValue && keyPass) {
+                storeFile file(storePath)
+                storePassword storePass
+                keyAlias keyAliasValue
+                keyPassword keyPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // A release build must never silently fall back to debug signing.
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
 }
 
 dependencies {
