@@ -77,7 +77,7 @@ function getDistanceFromLatLonInKm(lat1, lon1, lat2, lon2) {
 function App() {
   const storageLoadFailedRef = useRef(false);
   const [tab, setTab] = useState("Overview");
-  const [musicNowPlaying, setMusicNowPlaying] = useState(null);
+  const [musicNowPlaying, setMusicNowPlaying] = useState(() => { try { return JSON.parse(localStorage.getItem("runfit_music_now") || "null"); } catch { return null; } });
   
   // Persistent workouts state
   const [workouts, setWorkouts] = useState(() => {
