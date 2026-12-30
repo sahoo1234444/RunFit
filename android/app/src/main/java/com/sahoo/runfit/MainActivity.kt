@@ -23,6 +23,8 @@ import java.io.File
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
+    private var pendingGeolocationOrigin: String? = null
+    private var pendingGeolocationCallback: android.webkit.GeolocationPermissions.Callback? = null
     private val prefs by lazy { getSharedPreferences("runfit_native", Context.MODE_PRIVATE) }
     private val locationReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -53,7 +55,24 @@ class MainActivity : Activity() {
                     ?: super.shouldInterceptRequest(view, request)
             }
         }
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) {
+                val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                if (fine || coarse) {
+                    callback.invoke(origin, true, false)
+                } else {
+                    pendingGeolocationOrigin = origin
+                    pendingGeolocationCallback = callback
+                    runOnUiThread {
+                        requestPermissions(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                            REQUEST_LOCATION
+                        )
+                    }
+                }
+            }
+        }
         web.addJavascriptInterface(NativeBridge(), "RunFitNative")
         setContentView(web)
         val filter = IntentFilter(RunFitLocationService.ACTION_LOCATION)
@@ -354,6 +373,11 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_LOCATION) {
             val granted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                 checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            pendingGeolocationOrigin?.let { origin ->
+                pendingGeolocationCallback?.invoke(origin, granted, false)
+            }
+            pendingGeolocationOrigin = null
+            pendingGeolocationCallback = null
             web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-location-permission',{detail:{granted:$granted}}));", null)
         }
         else if (requestCode == REQUEST_NOTIFICATIONS) {
