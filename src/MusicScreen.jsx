@@ -53,6 +53,8 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
     if (!name) return;
     if (library.playlists.some(p => p.name.toLowerCase() === name.toLowerCase())) { setNotice("A folder with this name already exists."); return; }
     const id = "pl_" + Date.now();
+    const folderReady = window.RunFitNative?.createMusicFolder?.(name);
+    if (window.RunFitNative?.isAvailable?.() && folderReady === false) { setNotice("Could not create the folder in RunFit storage. Check folder permission."); return; }
     setLibrary(prev => ({ ...prev, playlists: [...prev.playlists, { id, name, tracks: [] }] }));
     setSelected(id); setPlaylistName(""); setNotice("Folder created: " + name);
   };
@@ -135,6 +137,6 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
     </div>
     {(activeVideo || activePlaylist) && <div className="panel youtube-panel"><div className="panel-head"><h3>YouTube Player</h3></div><div className="youtube-frame"><iframe title="YouTube video player" src={activeVideo ? "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(activeVideo) + (activePlaylist ? "?list=" + encodeURIComponent(activePlaylist) : "?playsinline=1&rel=0") : "https://www.youtube-nocookie.com/embed/videoseries?list=" + encodeURIComponent(activePlaylist) + "&playsinline=1&rel=0"} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen/></div></div>}
     <div className="music-now-playing"><div className="music-track-icon"><Music2/></div><div className="music-track-info"><b>{nowPlaying?.title || nowPlaying?.name || "Nothing playing"}</b><small>{nowPlaying?.type?.startsWith("youtube") ? "YouTube · foreground" : nowPlaying ? (playing ? "Local music · playing in background" : "Local music · paused") : "Choose a track"}</small></div><button className="icon-btn" onClick={() => { onPauseLocal?.(); setPlaying(false); }}><Pause size={17}/></button><button className="icon-btn" onClick={() => { onResumeLocal?.(); setPlaying(true); }}><Play size={17}/></button><button className="icon-btn" onClick={() => { onStopLocal?.(); setPlaying(false); }}><SkipForward size={17}/></button></div>
-    {locked && <div className="music-lock-overlay" onClick={lockTap}><div className="music-lock-message"><Lock size={44}/><strong>SCREEN LOCKED</strong><span>Double-tap or triple-tap anywhere to unlock</span></div></div>}
+    {locked && <div className="music-lock-overlay"><div className="music-lock-message"><Lock size={44}/><strong>SCREEN LOCKED</strong><span>Double-tap or triple-tap anywhere to unlock</span></div></div>}
   </section>;
 }
