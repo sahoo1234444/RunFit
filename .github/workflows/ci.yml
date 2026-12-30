@@ -27,7 +27,7 @@ jobs:
         working-directory: preview
         run: npm install && npm run build
 
-  android-debug-build:
+  android-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +52,17 @@ jobs:
           cp -R dist/. android/app/src/main/assets/www/
         env:
           VITE_YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-      - name: Validate Android release signing credentials
+      - name: Build native Android debug APK
+        run: gradle -p android assembleDebug
+      - name: Upload Android debug APK
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: runfit-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Validate and prepare Android release signing
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -68,18 +78,28 @@ jobs:
             fi
           done
           KEYSTORE_PATH="$RUNNER_TEMP/runfit-release.jks"
-          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 is not valid Base64."
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Decoded Android keystore is empty."
             exit 1
           fi
-          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
-            echo "::error::Keystore, store password, or key alias did not validate. Recheck the exact values copied from the signing bundle."
-            exit 1
-          fi
-          if ! keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -file "$RUNNER_TEMP/runfit-signing-check.csr" >/dev/null 2>&1; then
-            echo "::error::The private-key password did not validate for the selected alias."
-            exit 1
-          fi
-          echo "Android release keystore, alias, store password, and private-key password validated."
-      - name: Build native Android debug APK
-        run: gradle -p android assembleDebug
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -file "$RUNNER_TEMP/runfit-signing-check.csr" >/dev/null
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "Android release signing credentials validated."
+      - name: Build signed Android release APK
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/runfit-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle -p android assembleRelease
+      - name: Upload signed Android release APK
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RunFit-Android-Release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
