@@ -243,8 +243,16 @@ class MainActivity : Activity() {
                 return false
             }
             val intent = Intent(this@MainActivity, RunFitLocationService::class.java).setAction(RunFitLocationService.ACTION_START)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-            return true
+            return try {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IllegalStateException) {
+                false
+            } catch (_: RuntimeException) {
+                false
+            }
         }
         @JavascriptInterface fun stopTracking() {
             stopService(Intent(this@MainActivity, RunFitLocationService::class.java))
