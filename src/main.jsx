@@ -11,7 +11,10 @@ import * as maplibregl from "maplibre-gl";
 import "./style.css";
 
 const today = new Date();
-const dateKey = (d) => d.toISOString().slice(0, 10);
+const dateKey = (d) => {
+  const date = d instanceof Date ? d : new Date(d);
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+};
 
 const initialWorkouts = [
   { 
@@ -75,19 +78,28 @@ function App() {
   const [workouts, setWorkouts] = useState(() => {
     try {
       const saved = localStorage.getItem("runfit_workouts");
-      return saved ? JSON.parse(saved) : initialWorkouts;
+      const value = saved ? JSON.parse(saved) : [];
+      return Array.isArray(value) ? value : [];
     } catch (e) {
-      return initialWorkouts;
+      console.error("Unable to load saved RunFit workouts", e);
+      return [];
     }
   });
 
+  const [storageError, setStorageError] = useState("");
   useEffect(() => {
     try {
       localStorage.setItem("runfit_workouts", JSON.stringify(workouts));
-    } catch (e) {}
+      setStorageError("");
+    } catch (e) {
+      console.error("Unable to save RunFit workouts", e);
+      setStorageError("Workout storage is unavailable or full. Your latest changes may not persist.");
+    }
   }, [workouts]);
 
-  const [selectedDate, setSelectedDate] = useState("2026-12-29");
+  const [selectedDate, setSelectedDate] = useState(dateKey(new Date()));
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [historyTarget, setHistoryTarget] = useState("1.6");
 
   // RUNNING SCREEN MODE: "Landing", "Wizard", "Active"
   const [runMode, setRunMode] = useState("Landing");
@@ -158,14 +170,22 @@ function App() {
   const markerRef = useRef(null);
 
   const stats = useMemo(() => {
-    const times = sampleAttempts.map(x => x.seconds);
+    const targetKm = Number(historyTarget);
+    const attempts = workouts.filter(w =>
+      w.type === "Run" && w.source === "GPS" && w.targetType === "Distance" &&
+      w.targetReached === true && Math.abs(Number(w.targetValue) - targetKm) < 0.005
+    );
+    const valid = attempts.filter(w => Number.isFinite(Number(w.duration)) && Number(w.duration) > 0);
+    const times = valid.map(w => Number(w.duration));
+    if (!times.length) return { fastest: 0, slowest: 0, average: 0, fastDate: "No attempts yet", slowDate: "No attempts yet", count: 0 };
     const fastest = Math.min(...times), slowest = Math.max(...times);
     return {
       fastest, slowest, average: Math.round(times.reduce((a, b) => a + b, 0) / times.length),
-      fastDate: sampleAttempts.find(x => x.seconds === fastest)?.date || "",
-      slowDate: sampleAttempts.find(x => x.seconds === slowest)?.date || ""
+      fastDate: valid.find(w => Number(w.duration) === fastest)?.date || "",
+      slowDate: valid.find(w => Number(w.duration) === slowest)?.date || "",
+      count: valid.length
     };
-  }, []);
+  }, [workouts, historyTarget]);
 
   const selectedWorkoutsForDate = workouts.filter(w => w.date === selectedDate);
 
@@ -533,13 +553,25 @@ function App() {
   };
 
   const addCustomAlarm = () => {
-    const val = parseFloat(newAlarmVal) || 2;
+    const val = Number(newAlarmVal);
+    if (!Number.isFinite(val) || val <= 0) {
+      setAlertMessage("Alarm interval must be greater than zero.");
+      return;
+    }
+    const duplicate = alarms.some(a => a.type === newAlarmType && (
+      newAlarmType === "Time" ? a.intervalSeconds === Math.round(val * 60) : Math.abs((a.intervalKm || 0) - val) < 0.000001
+    ));
+    if (duplicate) {
+      setAlertMessage("That alarm interval already exists.");
+      return;
+    }
     if (newAlarmType === "Time") {
       const secs = Math.round(val * 60);
-      setAlarms(prev => [...prev, { id: "a_" + Date.now(), type: "Time", intervalSeconds: secs, label: `Every ${val} min`, enabled: true, speech: true, vibration: true, lastTriggered: 0 }]);
+      setAlarms(prev => [...prev, { id: "a_" + (globalThis.crypto?.randomUUID?.() || Date.now()), type: "Time", intervalSeconds: secs, label: "Every " + val + " min", enabled: true, speech: true, vibration: true, lastTriggered: 0 }]);
     } else {
-      setAlarms(prev => [...prev, { id: "a_" + Date.now(), type: "Distance", intervalKm: val, label: `Every ${val} KM`, enabled: true, speech: true, vibration: true, lastTriggeredKm: 0 }]);
+      setAlarms(prev => [...prev, { id: "a_" + (globalThis.crypto?.randomUUID?.() || Date.now()), type: "Distance", intervalKm: val, label: "Every " + val + " km", enabled: true, speech: true, vibration: true, lastTriggeredKm: 0 }]);
     }
+    setNewAlarmVal("");
   };
 
   // Calendar manual activity handlers
@@ -572,7 +604,9 @@ function App() {
 
   const executeDeleteActivity = () => {
     if (!deletingActivityId) return;
-    setWorkouts(prev => prev.filter(w => w.id !== deletingActivityId));
+    const id = deletingActivityId;
+    setWorkouts(prev => prev.filter(w => w.id !== id));
+    setViewingActivity(current => current?.id === id ? null : current);
     setDeletingActivityId(null);
   };
 
@@ -641,6 +675,7 @@ function App() {
     </aside>
 
     <main className="main">
+      {storageError && <div role="alert" style={{ margin: "12px 24px", padding: "10px 14px", borderRadius: "10px", background: "#3b2020", color: "#ffd0d0" }}>{storageError}</div>}
       <header className="topbar">
         <div>
           <div className="eyebrow">YOUR FITNESS COMMAND CENTRE</div>
@@ -681,10 +716,14 @@ function App() {
         <div className="calendar-layout">
           <div className="panel calendar-panel">
             <div className="panel-head">
-              <div><div className="eyebrow">ACTIVITY CONSISTENCY</div><h3>December 2026</h3></div>
+              <div><div className="eyebrow">ACTIVITY CONSISTENCY</div><h3>{calendarMonth.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h3></div>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button className="map-ctrl-btn" aria-label="Previous month" onClick={() => setCalendarMonth(m => new Date(m.getFullYear(), m.getMonth() - 1, 1))}>‹</button>
+                <button className="map-ctrl-btn" aria-label="Next month" onClick={() => setCalendarMonth(m => new Date(m.getFullYear(), m.getMonth() + 1, 1))}>›</button>
+              </div>
               <span className="status"><span/> Tap date to view & manage</span>
             </div>
-            <Calendar selectedDate={selectedDate} setSelectedDate={setSelectedDate} workouts={workouts}/>
+            <Calendar selectedDate={selectedDate} setSelectedDate={setSelectedDate} workouts={workouts} month={calendarMonth}/>
             <div className="legend">
               <span><i className="green"/>Workout recorded</span>
               <span><i className="red"/>Missed day</span>
@@ -1013,21 +1052,24 @@ function App() {
         <div className="panel history-panel">
           <div className="panel-head">
             <div><div className="eyebrow">PERSONAL RECORDS</div><h3>Target performance</h3></div>
-            <select defaultValue="1.6 KM"><option>400 m</option><option>1 KM</option><option>1.6 KM</option><option>3 KM</option><option>5 KM</option></select>
+            <select value={historyTarget} onChange={e => setHistoryTarget(e.target.value)}>
+              <option value="0.4">400 m</option><option value="1">1 KM</option><option value="1.6">1.6 KM</option><option value="3">3 KM</option><option value="5">5 KM</option>
+            </select>
           </div>
           <div className="history-cards">
             <Stat label="Fastest time" value={fmt(stats.fastest)} date={stats.fastDate} tone="good"/>
             <Stat label="Slowest time" value={fmt(stats.slowest)} date={stats.slowDate} tone="bad"/>
-            <Stat label="Average time" value={fmt(stats.average)} date="Across 5 sample attempts"/>
+            <Stat label="Average time" value={stats.count ? fmt(stats.average) : "—"} date={stats.count + " verified target attempts"}/>
           </div>
           <div className="eyebrow table-eyebrow">ALL RECORDED WORKOUTS ({workouts.length})</div>
           <div className="attempt-list">
             {workouts.map((w) => (
-              <div key={w.id} className="attempt-row" style={{ gridTemplateColumns: "100px 1fr auto auto", gap: "15px" }}>
+              <div key={w.id} className="attempt-row" style={{ gridTemplateColumns: "100px 1fr auto auto auto", gap: "15px" }}>
                 <span>{w.date}</span>
                 <b>{w.title} ({w.type})</b>
                 <span style={{ color: "#bef264" }}>{w.type === "Run" ? `${w.distance} km` : `${w.bodyPart}`}</span>
                 <small>{fmt(w.duration)}</small>
+                <button className="map-ctrl-btn" title="Delete activity" onClick={() => setDeletingActivityId(w.id)}><Trash2 size={14}/></button>
               </div>
             ))}
           </div>
@@ -1150,20 +1192,25 @@ function Stat({ label, value, date, tone }) {
   return <div className="stat-card"><small>{label}</small><strong className={tone}>{value}</strong><span>{date}</span></div>;
 }
 
-function Calendar({ selectedDate, setSelectedDate, workouts }) {
-  const start = new Date(2026, 11, 1), offset = (start.getDay() + 6) % 7, days = 31;
-  const startDate = "2026-12-20";
+function Calendar({ selectedDate, setSelectedDate, workouts, month }) {
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const firstDay = new Date(year, monthIndex, 1);
+  const offset = (firstDay.getDay() + 6) % 7;
+  const days = new Date(year, monthIndex + 1, 0).getDate();
+  const firstActivityDate = workouts.reduce((min, w) => w.date && (!min || w.date < min) ? w.date : min, "");
+  const todayKey = dateKey(new Date());
   return (
     <div className="calendar-grid">
       {["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(x => <b key={x} className="weekday">{x}</b>)}
       {Array.from({ length: offset }, (_, i) => <span key={"blank" + i}/>)}
       {Array.from({ length: days }, (_, i) => {
-        const d = new Date(2026, 11, i + 1), key = dateKey(d);
+        const d = new Date(year, monthIndex, i + 1), key = dateKey(d);
         const hasWorkouts = workouts.some(w => w.date === key);
-        const past = key >= startDate && key < "2026-12-30";
+        const past = firstActivityDate && key >= firstActivityDate && key < todayKey;
         const cls = hasWorkouts ? "done" : past ? "missed" : "neutral";
         return (
-          <button key={key} className={"day " + cls + (selectedDate === key ? " chosen" : "")} onClick={() => setSelectedDate(key)}>
+          <button key={key} className={"day " + cls + (selectedDate === key ? " chosen" : "")} onClick={() => setSelectedDate(key)} aria-label={key}>
             {i + 1}{hasWorkouts && <i/>}
           </button>
         );
