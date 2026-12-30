@@ -204,7 +204,7 @@ function App() {
   const [deletingActivityId, setDeletingActivityId] = useState(null);
 
   const watchIdRef = useRef(null);
-  const gpsStartPendingRef = useRef(false);
+  const gpsStartPendingRef = useRef(false);\n  const gpsConnectPendingRef = useRef(false);
   const pendingRunModeRef = useRef("Normal");
   const timerRef = useRef(null);
   const lastAcceptedPointRef = useRef(null);
@@ -279,10 +279,10 @@ function App() {
               'carto-dark': {
                 type: 'raster',
                 tiles: [
-                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+                  'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png'
                 ],
                 tileSize: 256,
-                attribution: '&copy; CARTO & OpenStreetMap contributors'
+                attribution: '&copy; OpenStreetMap contributors'
               }
             },
             layers: [{ id: 'carto-dark-layer', type: 'raster', source: 'carto-dark', minzoom: 0, maxzoom: 19 }]
@@ -438,33 +438,35 @@ function App() {
   // SINGLE CONNECT GPS BUTTON HANDLER (Handles permission, recovery, location services check, and GPS provider start)
   const connectGpsAction = () => {
     setGpsStatus("Waiting for GPS Fix");
-    if (!navigator.geolocation) {
-      setGpsStatus("Location Services Disabled");
-      alert("Geolocation is not supported by your browser or device.");
+    if (window.RunFitNative?.startTracking) {
+      const started = window.RunFitNative.startTracking();
+      if (!started) {
+        gpsConnectPendingRef.current = true;
+        setAlertMessage("Allow location access in the Android permission prompt to connect GPS.");
+        return;
+      }
+      gpsConnectPendingRef.current = false;
+      setAlertMessage("");
       return;
     }
-
+    if (!navigator.geolocation) {
+      setGpsStatus("Location Services Disabled");
+      setAlertMessage("Geolocation is unavailable. Open Android app permissions and allow location access.");
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const { latitude, longitude, accuracy } = position.coords;
         setGpsAccuracy(Math.round(accuracy));
-        if (accuracy > 60) {
-          setGpsStatus("GPS Signal Weak");
-        } else {
-          setGpsStatus("GPS Ready");
-        }
+        setGpsStatus(accuracy > 60 ? "GPS Signal Weak" : "GPS Ready");
         setCurrentLocation({ lng: longitude, lat: latitude, accuracy });
       },
       (error) => {
-        if (error.code === error.PERMISSION_DENIED) {
-          setGpsStatus("Permission Denied");
-        } else if (error.code === error.POSITION_UNAVAILABLE) {
-          setGpsStatus("Location Services Disabled");
-        } else {
-          setGpsStatus("Waiting for GPS Fix");
-        }
+        if (error.code === error.PERMISSION_DENIED) setGpsStatus("Permission Denied");
+        else if (error.code === error.POSITION_UNAVAILABLE) setGpsStatus("Location Services Disabled");
+        else setGpsStatus("Waiting for GPS Fix");
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   };
 
@@ -559,8 +561,19 @@ function App() {
       if (granted && gpsStartPendingRef.current) {
         gpsStartPendingRef.current = false;
         startNormalRun(pendingRunModeRef.current);
+      } else if (granted && gpsConnectPendingRef.current) {
+        gpsConnectPendingRef.current = false;
+        const started = window.RunFitNative?.startTracking?.();
+        if (!started) {
+          setGpsStatus("Permission Denied");
+          setAlertMessage("Android did not start GPS tracking. Check location permission and device location settings.");
+        } else {
+          setGpsStatus("Waiting for GPS Fix");
+          setAlertMessage("");
+        }
       } else if (!granted) {
         gpsStartPendingRef.current = false;
+        gpsConnectPendingRef.current = false;
         setGpsStatus("Permission Denied");
         setAlertMessage("Location permission was not granted. Allow precise location to track your run.");
       }
