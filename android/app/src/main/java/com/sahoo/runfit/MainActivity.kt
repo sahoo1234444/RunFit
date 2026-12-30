@@ -66,16 +66,19 @@ class MainActivity : Activity() {
             val raw = prefs.getString("tree_uri", null) ?: return false
             return try {
                 val folder = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(raw)) ?: return false
-                val file = folder.findFile("runfit-backup.json") ?: folder.createFile("application/json", "runfit-backup.json") ?: return false
-                contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) } ?: return false
-                true
+                val pending = folder.findFile("runfit-backup.pending.json") ?: folder.createFile("application/json", "runfit-backup.pending.json") ?: return false
+                contentResolver.openOutputStream(pending.uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) } ?: return false
+                val verify = contentResolver.openInputStream(pending.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: return false
+                if (verify != json) return false
+                folder.findFile("runfit-backup.json")?.delete()
+                pending.renameTo("runfit-backup.json")
             } catch (_: Exception) { false }
         }
         @JavascriptInterface fun loadBackup(): String {
             val raw = prefs.getString("tree_uri", null) ?: return ""
             return try {
                 val folder = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(raw)) ?: return ""
-                val file = folder.findFile("runfit-backup.json") ?: return ""
+                val file = folder.findFile("runfit-backup.json") ?: folder.findFile("runfit-backup.pending.json") ?: return ""
                 contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
             } catch (_: Exception) { "" }
         }
