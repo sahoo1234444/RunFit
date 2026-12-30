@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -54,9 +55,93 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun selectedTree(): DocumentFile? {
+        val raw = prefs.getString("tree_uri", null) ?: return null
+        return try { DocumentFile.fromTreeUri(this, Uri.parse(raw)) } catch (_: Exception) { null }
+    }
+
+    private fun runFitRoot(create: Boolean): DocumentFile? {
+        val tree = selectedTree() ?: return null
+        if (!tree.canRead() || !tree.canWrite()) return null
+        val selectedIsRoot = prefs.getBoolean("selected_is_runfit", false)
+        val root = if (selectedIsRoot) tree else {
+            tree.findFile("RunFit") ?: if (create) tree.createDirectory("RunFit") else null
+        } ?: return null
+        if (!root.isDirectory || !root.canRead() || !root.canWrite()) return null
+        return root
+    }
+
+    private fun ensureChild(parent: DocumentFile, name: String): DocumentFile? {
+        val existing = parent.findFile(name)
+        if (existing != null) return existing.takeIf { it.isDirectory }
+        return parent.createDirectory(name)
+    }
+
+    private fun ensureRunFitFolders(): Boolean {
+        val root = runFitRoot(true) ?: return false
+        val backups = ensureChild(root, "Backups") ?: return false
+        val music = ensureChild(root, "Music") ?: return false
+        if (ensureChild(music, "Running") == null) return false
+        if (ensureChild(music, "Workout") == null) return false
+        if (ensureChild(music, "Playlists") == null) return false
+        return backups.canWrite() && music.canWrite()
+    }
+
+    private fun readText(file: DocumentFile?): String? = try {
+        if (file == null || !file.isFile) null
+        else contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+    } catch (_: Exception) { null }
+
+    private fun writeText(folder: DocumentFile, name: String, text: String): Boolean {
+        return try {
+            val file = folder.findFile(name) ?: folder.createFile("application/json", name) ?: return false
+            contentResolver.openOutputStream(file.uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(text) } ?: return false
+            readText(file) == text
+        } catch (_: Exception) { false }
+    }
+
+    private fun saveBackupSafely(json: String): Boolean {
+        val root = runFitRoot(false) ?: return false
+        val backups = root.findFile("Backups")?.takeIf { it.isDirectory } ?: return false
+        return try {
+            val pending = backups.findFile("runfit-backup.pending.json") ?: backups.createFile("application/json", "runfit-backup.pending.json") ?: return false
+            contentResolver.openOutputStream(pending.uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) } ?: return false
+            if (readText(pending) != json) return false
+
+            val current = backups.findFile("runfit-backup.json")
+            if (current != null) {
+                val oldText = readText(current) ?: return false
+                if (!writeText(backups, "runfit-backup.previous.json", oldText)) return false
+            }
+            if (current != null && !current.delete()) return false
+            if (!pending.renameTo("runfit-backup.json")) {
+                val previous = backups.findFile("runfit-backup.previous.json")
+                val restoreText = readText(previous)
+                if (restoreText != null) writeText(backups, "runfit-backup.json", restoreText)
+                return false
+            }
+            readText(backups.findFile("runfit-backup.json")) == json
+        } catch (_: Exception) { false }
+    }
+
+    private fun loadBestBackup(): String {
+        val root = runFitRoot(false) ?: return ""
+        val backups = root.findFile("Backups") ?: return ""
+        return readText(backups.findFile("runfit-backup.json"))
+            ?: readText(backups.findFile("runfit-backup.previous.json")) ?: ""
+    }
+
     private inner class NativeBridge {
         @JavascriptInterface fun isAvailable(): Boolean = true
-        @JavascriptInterface fun hasStorageFolder(): Boolean = prefs.getString("tree_uri", null) != null
+        @JavascriptInterface fun hasStorageFolder(): Boolean = try { ensureRunFitFolders() } catch (_: Exception) { false }
+        @JavascriptInterface fun storageStatus(): String {
+            val root = runFitRoot(false)
+            return when {
+                root == null -> "permission_required"
+                ensureRunFitFolders() -> "ready"
+                else -> "unavailable"
+            }
+        }
         @JavascriptInterface fun chooseStorageFolder() {
             runOnUiThread {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -64,25 +149,16 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, REQUEST_FOLDER)
             }
         }
-        @JavascriptInterface fun saveBackup(json: String): Boolean {
-            val raw = prefs.getString("tree_uri", null) ?: return false
-            return try {
-                val folder = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(raw)) ?: return false
-                val pending = folder.findFile("runfit-backup.pending.json") ?: folder.createFile("application/json", "runfit-backup.pending.json") ?: return false
-                contentResolver.openOutputStream(pending.uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(json) } ?: return false
-                val verify = contentResolver.openInputStream(pending.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: return false
-                if (verify != json) return false
-                folder.findFile("runfit-backup.json")?.delete()
-                pending.renameTo("runfit-backup.json")
-            } catch (_: Exception) { false }
+        @JavascriptInterface fun saveBackup(json: String): Boolean = saveBackupSafely(json)
+        @JavascriptInterface fun loadBackup(): String = loadBestBackup()
+        @JavascriptInterface fun saveMusicLibrary(json: String): Boolean {
+            val root = runFitRoot(false) ?: return false
+            val music = root.findFile("Music") ?: return false
+            return writeText(music, "library.json", json)
         }
-        @JavascriptInterface fun loadBackup(): String {
-            val raw = prefs.getString("tree_uri", null) ?: return ""
-            return try {
-                val folder = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(raw)) ?: return ""
-                val file = folder.findFile("runfit-backup.json") ?: folder.findFile("runfit-backup.pending.json") ?: return ""
-                contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            } catch (_: Exception) { "" }
+        @JavascriptInterface fun loadMusicLibrary(): String {
+            val root = runFitRoot(false) ?: return ""
+            return readText(root.findFile("Music")?.findFile("library.json")) ?: ""
         }
         @JavascriptInterface fun startTracking(): Boolean {
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
@@ -113,10 +189,15 @@ class MainActivity : Activity() {
             val intent = Intent(this@MainActivity, RunFitMusicService::class.java).setAction(RunFitMusicService.ACTION_PLAY).putExtra(RunFitMusicService.EXTRA_URI, uri)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         }
-        @JavascriptInterface fun pauseLocalMusic() { startService(Intent(this@MainActivity, RunFitMusicService::class.java).setAction(RunFitMusicService.ACTION_PAUSE)) }
-        @JavascriptInterface fun resumeLocalMusic() { startService(Intent(this@MainActivity, RunFitMusicService::class.java).setAction(RunFitMusicService.ACTION_RESUME)) }
-        @JavascriptInterface fun stopLocalMusic() { startService(Intent(this@MainActivity, RunFitMusicService::class.java).setAction(RunFitMusicService.ACTION_STOP)) }
-
+        @JavascriptInterface fun pauseLocalMusic() {
+            startService(Intent(this@MainActivity, RunFitMusicService::class.java).setAction(RunFitMusicService.ACTION_PAUSE))
+        }
+        @JavascriptInterface fun resumeLocalMusic() {
+            startService(Intent(this@MainActivity, RunFitMusicService::class.java).setAction(RunFitMusicService.ACTION_RESUME))
+        }
+        @JavascriptInterface fun stopLocalMusic() {
+            startService(Intent(this@MainActivity, RunFitMusicService::class.java).setAction(RunFitMusicService.ACTION_STOP))
+        }
     }
 
     @Deprecated("Activity result callback")
@@ -125,42 +206,59 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_FOLDER && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            contentResolver.takePersistableUriPermission(uri, flags)
-            prefs.edit().putString("tree_uri", uri.toString()).apply()
-            web.evaluateJavascript("window.dispatchEvent(new Event('runfit-storage-ready'));", null)
-        }
-        else if (requestCode == REQUEST_AUDIO && resultCode == RESULT_OK) {
-            val rootUri = prefs.getString("tree_uri", null)?.let { Uri.parse(it) }
-            if (rootUri == null) {
-                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-music-error',{detail:{message:'Choose the RunFit storage folder first.'}}));", null)
+            try { contentResolver.takePersistableUriPermission(uri, flags) } catch (_: Exception) {
+                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-storage-error',{detail:{message:'Android did not grant persistent folder access. Please select the folder again.'}}));", null)
                 return
             }
-            try {
-                val root = DocumentFile.fromTreeUri(this, rootUri) ?: return
-                val musicDir = root.findFile("Music") ?: root.createDirectory("Music") ?: return
-                val selectedUris = mutableListOf<Uri>()
-                data?.clipData?.let { clip -> for (i in 0 until clip.itemCount) selectedUris.add(clip.getItemAt(i).uri) } ?: data?.data?.let { selectedUris.add(it) }
-                val imported = JSONArray()
-                selectedUris.forEach { source ->
-                    try {
-                        val displayName = queryDisplayName(source) ?: "audio_" + System.currentTimeMillis() + ".audio"
-                        val mime = contentResolver.getType(source) ?: "audio/*"
-                        val safeName = displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_")
-                        val target = musicDir.createFile(mime, safeName) ?: return@forEach
-                        contentResolver.openInputStream(source)?.use { input -> contentResolver.openOutputStream(target.uri, "w")?.use { output -> input.copyTo(output) } }
-                        imported.put(JSONObject().put("id", target.uri.toString()).put("uri", target.uri.toString()).put("name", safeName).put("title", safeName).put("type", "local"))
-                    } catch (_: Exception) {}
-                }
-                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-audio-imported',{detail:{tracks:" + imported.toString() + "}}));", null)
-            } catch (_: Exception) {
-                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-music-error',{detail:{message:'Could not import audio into RunFit/Music.'}}));", null)
+            val selected = DocumentFile.fromTreeUri(this, uri)
+            val isRoot = selected?.name.equals("RunFit", ignoreCase = true)
+            prefs.edit().putString("tree_uri", uri.toString()).putBoolean("selected_is_runfit", isRoot).apply()
+            val ready = ensureRunFitFolders()
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-storage-ready',{detail:{ready:$ready}}));", null)
+            if (!ready) web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-storage-error',{detail:{message:'Could not create or access the RunFit folders. Check that the selected location is writable.'}}));", null)
+        } else if (requestCode == REQUEST_AUDIO && resultCode == RESULT_OK) {
+            val root = runFitRoot(true)
+            val musicDir = root?.findFile("Music")
+            if (musicDir == null) {
+                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-music-error',{detail:{message:'Set up RunFit storage before importing audio.'}}));", null)
+                return
             }
+            val selectedUris = mutableListOf<Uri>()
+            data?.clipData?.let { clip -> for (i in 0 until clip.itemCount) selectedUris.add(clip.getItemAt(i).uri) }
+                ?: data?.data?.let { selectedUris.add(it) }
+            val imported = JSONArray()
+            selectedUris.forEach { source ->
+                try {
+                    val displayName = queryDisplayName(source) ?: "audio_" + System.currentTimeMillis() + ".audio"
+                    val mime = contentResolver.getType(source) ?: "audio/*"
+                    val safeName = displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                    val uniqueName = uniqueFileName(musicDir, safeName)
+                    val target = musicDir.createFile(mime, uniqueName) ?: return@forEach
+                    contentResolver.openInputStream(source)?.use { input ->
+                        contentResolver.openOutputStream(target.uri, "w")?.use { output -> input.copyTo(output) }
+                    } ?: run { target.delete(); return@forEach }
+                    if (target.length() <= 0L) { target.delete(); return@forEach }
+                    imported.put(JSONObject().put("id", target.uri.toString()).put("uri", target.uri.toString()).put("name", uniqueName).put("title", uniqueName).put("type", "local"))
+                } catch (_: Exception) {}
+            }
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-audio-imported',{detail:{tracks:" + imported.toString() + "}}));", null)
         }
     }
 
+    private fun uniqueFileName(folder: DocumentFile, requested: String): String {
+        val dot = requested.lastIndexOf('.')
+        val base = if (dot > 0) requested.substring(0, dot) else requested
+        val ext = if (dot > 0) requested.substring(dot) else ""
+        var candidate = requested
+        var index = 1
+        while (folder.findFile(candidate) != null) {
+            candidate = base + " (" + index++ + ")" + ext
+        }
+        return candidate
+    }
 
     private fun queryDisplayName(uri: Uri): String? {
-        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) return cursor.getString(0)
         }
         return null
@@ -171,12 +269,13 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_LOCATION) {
             val granted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                 checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            web.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('runfit-location-permission',{detail:{granted:$granted}}));",
-                null
-            )
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-location-permission',{detail:{granted:$granted}}));", null)
         }
     }
 
-    companion object { private const val REQUEST_FOLDER = 401; private const val REQUEST_LOCATION = 402; private const val REQUEST_AUDIO = 403 }
+    companion object {
+        private const val REQUEST_FOLDER = 401
+        private const val REQUEST_LOCATION = 402
+        private const val REQUEST_AUDIO = 403
+    }
 }
