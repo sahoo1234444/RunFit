@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Music2, Youtube, FolderOpen, Plus, Play, Pause, SkipBack, SkipForward, Trash2, ListMusic, ExternalLink } from "lucide-react";
 
 const STORE_KEY = "runfit_music_library_v1";
-const defaultLibrary = { playlists: [{ id: "running", name: "Running", tracks: [] }] };
+const defaultLibrary = { playlists: [{ id: "running", name: "Running", tracks: [] }, { id: "workout", name: "Workout", tracks: [] }] };
 const readLibrary = () => {
   try {
     const native = window.RunFitNative?.loadMusicLibrary?.();
