@@ -204,7 +204,8 @@ function App() {
   const [deletingActivityId, setDeletingActivityId] = useState(null);
 
   const watchIdRef = useRef(null);
-  const gpsStartPendingRef = useRef(false);\n  const gpsConnectPendingRef = useRef(false);
+  const gpsStartPendingRef = useRef(false);
+  const gpsConnectPendingRef = useRef(false);
   const pendingRunModeRef = useRef("Normal");
   const timerRef = useRef(null);
   const lastAcceptedPointRef = useRef(null);
