@@ -103,6 +103,10 @@ function App() {
 
   const [storageError, setStorageError] = useState("");
   useEffect(() => {
+    window.RunFitNative?.requestNotificationPermission?.();
+  }, []);
+
+  useEffect(() => {
     if (!window.RunFitNative?.storageStatus) return;
     const status = window.RunFitNative.storageStatus();
     if (status !== "ready") setStorageError("RunFit shared storage needs setup or permission recovery. Select the existing RunFit folder (or its Documents parent) to reconnect without creating duplicates.");
@@ -606,7 +610,7 @@ function App() {
     }
     window.RunFitNative?.stopTracking?.();
     if (elapsedStartedAtRef.current !== null) {
-      elapsedBaseRef.current += Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
+      elapsedBaseRef.current += Math.floor((performance.now() - elapsedStartedAtRef.current) / 1000);
       elapsedStartedAtRef.current = null;
     }
     const finalDuration = elapsedBaseRef.current;
