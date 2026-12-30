@@ -189,6 +189,21 @@ function App() {
   }, [workouts, historyTarget]);
 
   const selectedWorkoutsForDate = workouts.filter(w => w.date === selectedDate);
+  const dashboardStats = useMemo(() => {
+    const now = new Date();
+    const todayKey = dateKey(now);
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const startKey = dateKey(monday);
+    const week = workouts.filter(w => w.date >= startKey && w.date <= todayKey);
+    const runs = week.filter(w => w.type === "Run");
+    const gyms = week.filter(w => w.type === "Gym");
+    const distanceKm = runs.reduce((sum, w) => sum + (Number(w.distance) || 0), 0);
+    const durationSecs = runs.reduce((sum, w) => sum + (Number(w.duration) || 0), 0);
+    const validPaces = workouts.filter(w => w.type === "Run" && Number(w.distance) > 0 && Number(w.duration) > 0);
+    const best = validPaces.length ? Math.min(...validPaces.map(w => Number(w.duration) / Number(w.distance))) : null;
+    return { distanceKm, durationSecs, gymCount: gyms.length, bestPace: best };
+  }, [workouts]);
 
   const activeTargetDetails = useMemo(() => {
     if (targetTypeChoice === "Distance") {
@@ -730,10 +745,10 @@ function App() {
           </div>
         </div>
         <div className="metric-grid">
-          <Metric icon={Footprints} label="This week" value="14.2 km" sub="Running distance"/>
-          <Metric icon={Clock3} label="Run time" value="1h 24m" sub="Total moving time"/>
-          <Metric icon={Dumbbell} label="Gym sessions" value="3" sub="This week"/>
-          <Metric icon={Trophy} label="1.6 KM best" value="06:12" sub="Personal best"/>
+          <Metric icon={Footprints} label="This week" value={dashboardStats.distanceKm.toFixed(2) + " km"} sub="Recorded running distance"/>
+          <Metric icon={Clock3} label="Run time" value={fmt(dashboardStats.durationSecs)} sub="Recorded running time"/>
+          <Metric icon={Dumbbell} label="Gym sessions" value={String(dashboardStats.gymCount)} sub="This week"/>
+          <Metric icon={Trophy} label="Best pace" value={dashboardStats.bestPace === null ? "—" : fmt(dashboardStats.bestPace)} sub="Across saved runs"/>
         </div>
       </section>}
 
