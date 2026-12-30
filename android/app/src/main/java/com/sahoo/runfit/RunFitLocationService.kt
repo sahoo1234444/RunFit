@@ -17,7 +17,8 @@ class RunFitLocationService : Service() {
                 sendBroadcast(Intent(ACTION_LOCATION).setPackage(packageName)
                     .putExtra("lat", location.latitude)
                     .putExtra("lng", location.longitude)
-                    .putExtra("accuracy", location.accuracy))
+                    .putExtra("accuracy", location.accuracy)
+                            .putExtra("timestamp", location.time))
             }
         }
     }
@@ -37,7 +38,8 @@ class RunFitLocationService : Service() {
                         sendBroadcast(Intent(ACTION_LOCATION).setPackage(packageName)
                             .putExtra("lat", location.latitude)
                             .putExtra("lng", location.longitude)
-                            .putExtra("accuracy", location.accuracy))
+                            .putExtra("accuracy", location.accuracy)
+                    .putExtra("timestamp", location.time))
                     }
                 }
                 val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1500L)
