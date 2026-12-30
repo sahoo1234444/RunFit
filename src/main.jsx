@@ -279,9 +279,7 @@ function App() {
               'carto-dark': {
                 type: 'raster',
                 tiles: [
-                  'https://a.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png',
-                  'https://b.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png',
-                  'https://c.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png'
+                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
                 ],
                 tileSize: 256,
                 attribution: '&copy; CARTO & OpenStreetMap contributors'
