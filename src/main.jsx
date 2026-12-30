@@ -1,10 +1,12 @@
 import { calculateTargetStats, resetAlarmProgress, dueTimeThreshold, dueDistanceThresholds, validateGymSession } from "./domain.js";
 import React, { useMemo, useState, useEffect, useRef } from "react";
+import MusicScreen from "./MusicScreen.jsx";
+import "./music.css";
 import { createRoot } from "react-dom/client";
 import { 
   Activity, CalendarDays, Clock3, Dumbbell, Footprints, History, 
   MapPin, Play, Plus, Trophy, Waves, Navigation, Compass, 
-  Volume2, VolumeX, Maximize2, Pause, Square, RotateCcw, 
+  Volume2, VolumeX, Maximize2, Pause, Square, RotateCcw, Music2, 
   CheckCircle, AlertTriangle, Radio, Share2, Target, Timer, 
   Trash2, Edit3, Eye, PlusCircle, MinusCircle, Check, ArrowRight, ArrowLeft, Bell, Settings
 } from "lucide-react";
@@ -75,6 +77,7 @@ function getDistanceFromLatLonInKm(lat1, lon1, lat2, lon2) {
 function App() {
   const storageLoadFailedRef = useRef(false);
   const [tab, setTab] = useState("Overview");
+  const [musicNowPlaying, setMusicNowPlaying] = useState(() => { try { return JSON.parse(localStorage.getItem("runfit_music_now") || "null"); } catch { return null; } });
   
   // Persistent workouts state
   const [workouts, setWorkouts] = useState(() => {
@@ -99,6 +102,11 @@ function App() {
   });
 
   const [storageError, setStorageError] = useState("");
+  useEffect(() => {
+    if (!window.RunFitNative?.storageStatus) return;
+    const status = window.RunFitNative.storageStatus();
+    if (status !== "ready") setStorageError("RunFit shared storage needs setup or permission recovery. Select the existing RunFit folder (or its Documents parent) to reconnect without creating duplicates.");
+  }, []);
   useEffect(() => {
     const syncNativeBackup = () => {
       if (window.RunFitNative?.hasStorageFolder?.()) {
@@ -202,6 +210,7 @@ function App() {
   const mapRef = useRef(null);
   const markerRef = useRef(null);
 
+  useEffect(() => { const sync = (event) => setMusicNowPlaying(event.detail || null); window.addEventListener("runfit-music-now-playing", sync); return () => window.removeEventListener("runfit-music-now-playing", sync); }, []);
   const stats = useMemo(() => calculateTargetStats(workouts, Number(historyTarget)), [workouts, historyTarget]);
 
   const selectedWorkoutsForDate = workouts.filter(w => w.date === selectedDate);
@@ -779,7 +788,7 @@ function App() {
 
   const nav = [
     ["Overview", Activity], ["Calendar", CalendarDays], ["Run", Footprints],
-    ["Gym", Dumbbell], ["History", History]
+    ["Gym", Dumbbell], ["History", History], ["Music", Music2]
   ];
 
   return <div className="shell">
@@ -796,7 +805,7 @@ function App() {
       ))}
       <div className="side-bottom">
         <div className="sync-dot"/> GPS: {gpsStatus} <small>Native GPS when installed on Android</small>
-        {window.RunFitNative?.chooseStorageFolder && <button className="secondary" style={{ marginTop: "10px", width: "100%", fontSize: "10px", padding: "8px" }} onClick={() => window.RunFitNative.chooseStorageFolder()}>{window.RunFitNative.hasStorageFolder() ? "Change backup folder" : "Choose persistent backup folder"}</button>}
+        {window.RunFitNative?.chooseStorageFolder && <button className="secondary" style={{ marginTop: "10px", width: "100%", fontSize: "10px", padding: "8px" }} onClick={() => window.RunFitNative.chooseStorageFolder()}>{window.RunFitNative.hasStorageFolder() ? "Change RunFit storage folder" : "Set up / reconnect RunFit storage"}</button>}
       </div>
     </aside>
 
@@ -813,6 +822,7 @@ function App() {
         </div>
       </header>
 
+      {tab === "Music" && <MusicScreen onPlayLocal={(track) => window.RunFitNative?.playLocalMusic?.(track.uri)} onPauseLocal={() => window.RunFitNative?.pauseLocalMusic?.()} onResumeLocal={() => window.RunFitNative?.resumeLocalMusic?.()} onStopLocal={() => window.RunFitNative?.stopLocalMusic?.()} onImportLocal={(category) => window.RunFitNative?.pickLocalMusic?.(category)} />}
       {/* OVERVIEW TAB */}
       {tab === "Overview" && <section className="page dashboard-page">
         <div className="dashboard-welcome">
@@ -918,6 +928,7 @@ function App() {
 
       {/* RUNNING SCREEN TAB */}
       {tab === "Run" && <section className="page">
+        {runMode === "Active" && musicNowPlaying && <div className="run-mini-player" style={{ marginBottom: 16 }}><Music2 size={20} color="#bef264"/><div className="music-track-info"><b>{musicNowPlaying.title || musicNowPlaying.name}</b><small>Background local music</small></div><button className="icon-btn" onClick={() => window.RunFitNative?.pauseLocalMusic?.()}><Pause size={16}/></button><button className="icon-btn" onClick={() => window.RunFitNative?.resumeLocalMusic?.()}><Play size={16}/></button></div>}
         {alertMessage && (
           <div style={{ background: "#21844d", color: "#fff", padding: "12px 20px", borderRadius: "10px", marginBottom: "16px", fontWeight: "700", display: "flex", alignItems: "center", gap: "10px" }}>
             <CheckCircle size={20}/> {alertMessage}
