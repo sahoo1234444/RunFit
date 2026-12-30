@@ -528,7 +528,7 @@ function App() {
     setTargetReached(false);
     setTargetReachedDuration(null);
     setAlarms(prev => resetAlarmProgress(prev));
-    if (!startGpsWatch()) setRunning(false);
+    if (!startGpsWatch()) { setRunning(false); setRunMode("Landing"); }
   };
 
   const confirmAndStartTargetRun = () => {
