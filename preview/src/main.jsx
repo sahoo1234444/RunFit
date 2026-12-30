@@ -44,7 +44,7 @@ function App() {
   const [gymPart,setGymPart]=useState("Chest");
   const [gymNote,setGymNote]=useState("Bench press, incline press, cable fly");
   const [showGym,setShowGym]=useState(false);
-  const [alarmNotice,setAlarmNotice]=useState("");
+  const [alarmNotice,setAlarmNotice]=useState("");\n  const [targetReached,setTargetReached]=useState(false);
 
   useEffect(()=>{
     if(!running) return;
@@ -62,11 +62,11 @@ function App() {
     if(mark>lastAlarmMark && mark>0){setLastAlarmMark(mark);setAlarmNotice(alarmKind==="distance"?"Distance alarm: "+(mark*Number(alarmEvery)).toFixed(1)+" km reached":"Time alarm: "+(mark*Number(alarmEvery))+" minute(s) elapsed");}
   },[distance,elapsed,running,alarmEnabled,alarmKind,alarmEvery,lastAlarmMark]);
 
-  const stats=useMemo(()=>{const times=sampleAttempts.map(x=>x.seconds),fastest=Math.min(...times),slowest=Math.max(...times);return{fastest,slowest,average:Math.round(times.reduce((a,b)=>a+b,0)/times.length),fastDate:sampleAttempts.find(x=>x.seconds===fastest).date,slowDate:sampleAttempts.find(x=>x.seconds===slowest).date};},[]);
+  useEffect(()=>{\n    if(running && runKind==="target" && !targetReached && ((targetKind==="distance" && targetDistance>0 && distance>=targetDistance) || (targetKind==="time" && targetSeconds===0))){\n      setTargetReached(true);\n      setAlarmNotice("Target achieved! Your workout is still running. Press Finish run only when you want to end.");\n    }\n  },[running,runKind,targetKind,targetDistance,distance,targetSeconds,targetReached]);\n\n  const stats=useMemo(()=>{const times=sampleAttempts.map(x=>x.seconds),fastest=Math.min(...times),slowest=Math.max(...times);return{fastest,slowest,average:Math.round(times.reduce((a,b)=>a+b,0)/times.length),fastDate:sampleAttempts.find(x=>x.seconds===fastest).date,slowDate:sampleAttempts.find(x=>x.seconds===slowest).date};},[]);
   const selected=workouts.filter(w=>w.date===selectedDate);
   const nav=[["Overview",Activity],["Calendar",CalendarDays],["Run",Footprints],["Gym",Dumbbell],["History",History]];
-  const startNormal=()=>{setRunKind("normal");setTargetDistance(0);setTargetSeconds(0);setDistance(0);setElapsed(0);setLastAlarmMark(0);setAlarmNotice("");setRunStage("live");setRunning(true);};
-  const startTarget=()=>{const km=distanceChoice==="Manual"?Number(manualDistance):Number(distanceChoice.split(" ")[0]);const mins=timeChoice==="Manual"?Number(manualTime):Number(timeChoice);setRunKind("target");setTargetDistance(targetKind==="distance"?km:0);setTargetSeconds(targetKind==="time"?Math.max(1,Math.round(mins*60)):0);setDistance(0);setElapsed(0);setLastAlarmMark(0);setAlarmNotice("");setRunStage("live");setRunning(true);};
+  const startNormal=()=>{setRunKind("normal");setTargetDistance(0);setTargetSeconds(0);setDistance(0);setElapsed(0);setLastAlarmMark(0);setAlarmNotice("");setTargetReached(false);setRunStage("live");setRunning(true);};
+  const startTarget=()=>{const km=distanceChoice==="Manual"?Number(manualDistance):Number(distanceChoice.split(" ")[0]);const mins=timeChoice==="Manual"?Number(manualTime):Number(timeChoice);setRunKind("target");setTargetDistance(targetKind==="distance"?km:0);setTargetSeconds(targetKind==="time"?Math.max(1,Math.round(mins*60)):0);setDistance(0);setElapsed(0);setLastAlarmMark(0);setAlarmNotice("");setTargetReached(false);setRunStage("live");setRunning(true);};
   const finishRun=()=>{setWorkouts(prev=>[{date:dateKey(new Date()),type:"Run",title:runKind==="normal"?"Free Run":targetKind==="distance"?distanceChoice+" Target Run":timeChoice+" min Target Run",distance,duration:elapsed,note:"Preview session; GPS route unavailable in web preview"},...prev]);setRunning(false);setRunStage("home");setTab("Calendar");setSelectedDate(dateKey(new Date()));};
   const addGym=()=>{setWorkouts(prev=>[{date:dateKey(new Date()),type:"Gym",title:gymPart,distance:0,duration:3600,note:gymNote},...prev]);setSelectedDate(dateKey(new Date()));setShowGym(false);setTab("Calendar");};
   const remainingDistance=Math.max(0,targetDistance-distance);
