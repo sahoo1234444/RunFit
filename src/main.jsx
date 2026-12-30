@@ -97,7 +97,9 @@ function App() {
     }
     try {
       localStorage.setItem("runfit_workouts", JSON.stringify(workouts));
-      setStorageError("");
+      if (window.RunFitNative?.hasStorageFolder?.() && !window.RunFitNative.saveBackup(JSON.stringify({ version: 1, workouts }))) {
+        setStorageError("Android shared-folder backup failed. Check folder permission and available storage.");
+      } else setStorageError("");
     } catch (e) {
       console.error("Unable to save RunFit workouts", e);
       setStorageError("Workout storage is unavailable or full. Your latest changes may not persist.");
@@ -207,6 +209,28 @@ function App() {
       return { type: "Time", label: `${mins} minutes`, value: mins };
     }
   }, [targetTypeChoice, distanceInputVal, distanceUnit, timeMinutesVal]);
+
+  useEffect(() => {
+    const onNativeLocation = (event) => {
+      const { lat, lng, accuracy, timestamp } = event.detail || {};
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      setCurrentLocation({ lat, lng, accuracy });
+      setGpsAccuracy(Math.round(accuracy || 0));
+      setGpsStatus(accuracy > 50 ? "GPS Signal Weak" : "GPS Ready");
+      if (!running || paused || accuracy > 50) return;
+      const point = [lng, lat];
+      const previous = lastAcceptedPointRef.current;
+      if (!previous) { lastAcceptedPointRef.current = { point, timestamp }; setRouteCoordinates(prev => prev.length ? prev : [point]); return; }
+      const deltaKm = getDistanceFromLatLonInKm(previous.point[1], previous.point[0], lat, lng);
+      const deltaSeconds = Math.max(0.1, (timestamp - previous.timestamp) / 1000);
+      if (deltaKm < 0.002 || deltaKm > 0.1 || (deltaKm * 1000) / deltaSeconds > 12) return;
+      lastAcceptedPointRef.current = { point, timestamp };
+      setDistance(value => Number((value + deltaKm).toFixed(4)));
+      setRouteCoordinates(prev => [...prev, point]);
+    };
+    window.addEventListener("runfit-native-location", onNativeLocation);
+    return () => window.removeEventListener("runfit-native-location", onNativeLocation);
+  }, [running, paused]);
 
   // Initialize MapLibre Map
   useEffect(() => {
@@ -414,6 +438,12 @@ function App() {
 
   // Start/restart only the location watcher. Resume never resets workout state.
   const startGpsWatch = () => {
+    if (window.RunFitNative?.startTracking) {
+      const started = window.RunFitNative.startTracking();
+      if (!started) { setGpsStatus("Permission Denied"); setAlertMessage("Allow precise location permission to start native GPS tracking."); return false; }
+      setGpsStatus("Waiting for GPS Fix");
+      return true;
+    }
     if (!navigator.geolocation) {
       setGpsStatus("Location Services Disabled");
       setAlertMessage("GPS is unavailable in this browser. Use a secure HTTPS page.");
@@ -503,6 +533,7 @@ function App() {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    window.RunFitNative?.stopTracking?.();
     lastAcceptedPointRef.current = null;
   };
 
@@ -519,6 +550,7 @@ function App() {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    window.RunFitNative?.stopTracking?.();
     if (elapsedStartedAtRef.current !== null) {
       elapsedBaseRef.current += Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
       elapsedStartedAtRef.current = null;
