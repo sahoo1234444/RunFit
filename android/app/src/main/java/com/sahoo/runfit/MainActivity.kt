@@ -142,6 +142,12 @@ class MainActivity : Activity() {
     private inner class NativeBridge {
         @JavascriptInterface fun isAvailable(): Boolean = true
         @JavascriptInterface fun hasStorageFolder(): Boolean = try { ensureRunFitFolders() } catch (_: Exception) { false }
+        @JavascriptInterface fun requestNotificationPermission(): Boolean {
+            if (Build.VERSION.SDK_INT < 33) return true
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return true
+            runOnUiThread { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS) }
+            return false
+        }
         @JavascriptInterface fun storageStatus(): String {
             val root = runFitRoot(false)
             return when {
@@ -225,6 +231,9 @@ class MainActivity : Activity() {
             val ready = ensureRunFitFolders()
             web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-storage-ready',{detail:{ready:$ready}}));", null)
             if (!ready) web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-storage-error',{detail:{message:'Could not create or access the RunFit folders. Check that the selected location is writable.'}}));", null)
+        } else if (requestCode == REQUEST_NOTIFICATIONS) {
+            val granted = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-notification-permission',{detail:{granted:$granted}}));", null)
         } else if (requestCode == REQUEST_AUDIO && resultCode == RESULT_OK) {
             val root = runFitRoot(true)
             val musicRoot = root?.findFile("Music")
@@ -289,5 +298,6 @@ class MainActivity : Activity() {
         private const val REQUEST_FOLDER = 401
         private const val REQUEST_LOCATION = 402
         private const val REQUEST_AUDIO = 403
+        private const val REQUEST_NOTIFICATIONS = 404
     }
 }
