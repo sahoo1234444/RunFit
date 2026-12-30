@@ -231,9 +231,6 @@ class MainActivity : Activity() {
             val ready = ensureRunFitFolders()
             web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-storage-ready',{detail:{ready:$ready}}));", null)
             if (!ready) web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-storage-error',{detail:{message:'Could not create or access the RunFit folders. Check that the selected location is writable.'}}));", null)
-        } else if (requestCode == REQUEST_NOTIFICATIONS) {
-            val granted = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-notification-permission',{detail:{granted:$granted}}));", null)
         } else if (requestCode == REQUEST_AUDIO && resultCode == RESULT_OK) {
             val root = runFitRoot(true)
             val musicRoot = root?.findFile("Music")
@@ -291,6 +288,10 @@ class MainActivity : Activity() {
             val granted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                 checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
             web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-location-permission',{detail:{granted:$granted}}));", null)
+        }
+        else if (requestCode == REQUEST_NOTIFICATIONS) {
+            val granted = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('runfit-notification-permission',{detail:{granted:$granted}}));", null)
         }
     }
 
