@@ -177,6 +177,14 @@ class MainActivity : Activity() {
         }
         @JavascriptInterface fun saveBackup(json: String): Boolean = saveBackupSafely(json)
         @JavascriptInterface fun loadBackup(): String = loadBestBackup()
+        @JavascriptInterface fun createMusicFolder(name: String): Boolean {
+            val root = runFitRoot(true) ?: return false
+            val music = root.findFile("Music") ?: root.createDirectory("Music") ?: return false
+            val safeName = name.trim().replace("/", "_").replace("\\", "_").replace(":", "_").take(64)
+            if (safeName.isBlank()) return false
+            val existing = music.findFile(safeName)
+            return existing?.isDirectory ?: (music.createDirectory(safeName) != null)
+        }
         @JavascriptInterface fun saveMusicLibrary(json: String): Boolean {
             val root = runFitRoot(false) ?: return false
             val music = root.findFile("Music") ?: return false
