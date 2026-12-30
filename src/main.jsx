@@ -817,7 +817,7 @@ function App() {
         </div>
       </header>
 
-      {tab === "Music" && <MusicScreen onPlayLocal={(track) => window.RunFitNative?.playLocalMusic?.(track.uri)} onPauseLocal={() => window.RunFitNative?.pauseLocalMusic?.()} onResumeLocal={() => window.RunFitNative?.resumeLocalMusic?.()} onStopLocal={() => window.RunFitNative?.stopLocalMusic?.()} onImportLocal={() => window.RunFitNative?.pickLocalMusic?.()} />}
+      {tab === "Music" && <MusicScreen onPlayLocal={(track) => window.RunFitNative?.playLocalMusic?.(track.uri)} onPauseLocal={() => window.RunFitNative?.pauseLocalMusic?.()} onResumeLocal={() => window.RunFitNative?.resumeLocalMusic?.()} onStopLocal={() => window.RunFitNative?.stopLocalMusic?.()} onImportLocal={(category) => window.RunFitNative?.pickLocalMusic?.(category)} />}
       {/* OVERVIEW TAB */}
       {tab === "Overview" && <section className="page dashboard-page">
         <div className="dashboard-welcome">
