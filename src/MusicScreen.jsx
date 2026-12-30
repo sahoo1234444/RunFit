@@ -2,9 +2,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Music2, Youtube, FolderOpen, Plus, Play, Pause, SkipBack, SkipForward, Trash2, ListMusic, ExternalLink } from "lucide-react";
 
 const STORE_KEY = "runfit_music_library_v1";
+const defaultLibrary = { playlists: [{ id: "running", name: "Running", tracks: [] }] };
 const readLibrary = () => {
-  try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{"playlists":[{"id":"running","name":"Running","tracks":[]}]}'); }
-  catch { return { playlists: [{ id: "running", name: "Running", tracks: [] }] }; }
+  try {
+    const native = window.RunFitNative?.loadMusicLibrary?.();
+    if (native) return JSON.parse(native);
+    return JSON.parse(localStorage.getItem(STORE_KEY) || JSON.stringify(defaultLibrary));
+  } catch { return defaultLibrary; }
 };
 const youtubeId = (raw) => {
   try {
@@ -29,7 +33,14 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
   const [nowPlaying, setNowPlaying] = useState(() => { try { return JSON.parse(localStorage.getItem("runfit_music_now") || "null"); } catch { return null; } });
   const [playing, setPlaying] = useState(false);
   const [notice, setNotice] = useState("");
-  useEffect(() => { localStorage.setItem(STORE_KEY, JSON.stringify(library)); }, [library]);
+  useEffect(() => {
+    const serialized = JSON.stringify(library);
+    localStorage.setItem(STORE_KEY, serialized);
+    if (window.RunFitNative?.hasStorageFolder?.()) {
+      const saved = window.RunFitNative.saveMusicLibrary(serialized);
+      if (!saved) setNotice("Playlist metadata could not be saved to RunFit storage. Check folder permission.");
+    }
+  }, [library]);
   useEffect(() => {
     const onImported = (event) => {
       const tracks = event.detail?.tracks || [];
@@ -72,7 +83,7 @@ export default function MusicScreen({ onPlayLocal, onPauseLocal, onResumeLocal, 
       <div className="panel">
         <div className="panel-head"><div><div className="eyebrow">ADD MUSIC</div><h3>{playlist?.name || "Playlist"}</h3></div></div>
         <div className="music-add-row"><input value={url} onChange={e => setUrl(e.target.value)} placeholder="Paste YouTube video URL"/><button className="secondary" onClick={addYoutube}><Youtube size={16}/> Add link</button></div>
-        <button className="secondary" onClick={() => onImportLocal?.()}><FolderOpen size={16}/> Import local audio files</button>
+        <button className="secondary" onClick={() => onImportLocal?.(selected)}><FolderOpen size={16}/> Import local audio files</button>
         <p className="music-note">YouTube videos use the official embedded player and must remain visible while playing. For screen-off/background listening, add local audio files.</p>
         {notice && <p className="music-notice" role="status">{notice}</p>}
         <div className="music-track-list">{(playlist?.tracks || []).map(track => <div className="music-track" key={track.id}><div className="music-track-icon">{track.type === "youtube" ? <Youtube/> : <Music2/>}</div><div className="music-track-info"><b>{track.title || track.name}</b><small>{track.type === "youtube" ? "YouTube video · foreground playback" : "Local audio · background capable"}</small></div><button className="icon-btn" aria-label="Play track" onClick={() => playTrack(track)}><Play size={17}/></button><button className="icon-btn" aria-label="Remove track" onClick={() => removeTrack(track.id)}><Trash2 size={16}/></button></div>)}</div>
