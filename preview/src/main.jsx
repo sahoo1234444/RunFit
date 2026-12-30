@@ -1,3 +1,4 @@
+import { calculateTargetStats, resetAlarmProgress, dueTimeThreshold, dueDistanceThresholds, validateGymSession } from "./domain.js";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { 
@@ -72,25 +73,41 @@ function getDistanceFromLatLonInKm(lat1, lon1, lat2, lon2) {
 }
 
 function App() {
+  const storageLoadFailedRef = useRef(false);
   const [tab, setTab] = useState("Overview");
   
   // Persistent workouts state
   const [workouts, setWorkouts] = useState(() => {
     try {
       const saved = localStorage.getItem("runfit_workouts");
+      if (!saved && window.RunFitNative?.loadBackup) {
+        const nativeBackup = window.RunFitNative.loadBackup();
+        if (nativeBackup) {
+          const parsed = JSON.parse(nativeBackup);
+          if (Array.isArray(parsed)) return parsed;
+          if (Array.isArray(parsed.workouts)) return parsed.workouts;
+        }
+      }
       const value = saved ? JSON.parse(saved) : [];
       return Array.isArray(value) ? value : [];
     } catch (e) {
       console.error("Unable to load saved RunFit workouts", e);
+      storageLoadFailedRef.current = true;
       return [];
     }
   });
 
   const [storageError, setStorageError] = useState("");
   useEffect(() => {
+    if (storageLoadFailedRef.current) {
+      setStorageError("Saved workout data could not be read. It has been protected from automatic overwrite. Recover the original data before continuing.");
+      return;
+    }
     try {
       localStorage.setItem("runfit_workouts", JSON.stringify(workouts));
-      setStorageError("");
+      if (window.RunFitNative?.hasStorageFolder?.() && !window.RunFitNative.saveBackup(JSON.stringify({ version: 1, workouts }))) {
+        setStorageError("Android shared-folder backup failed. Check folder permission and available storage.");
+      } else setStorageError("");
     } catch (e) {
       console.error("Unable to save RunFit workouts", e);
       setStorageError("Workout storage is unavailable or full. Your latest changes may not persist.");
@@ -139,6 +156,7 @@ function App() {
   const [followUser, setFollowUser] = useState(true);
   const [splits, setSplits] = useState([]);
   const [targetReached, setTargetReached] = useState(false);
+  const [targetReachedDuration, setTargetReachedDuration] = useState(null);
   const [alertMessage, setAlertMessage] = useState("");
 
   // Result state
@@ -170,23 +188,7 @@ function App() {
   const mapRef = useRef(null);
   const markerRef = useRef(null);
 
-  const stats = useMemo(() => {
-    const targetKm = Number(historyTarget);
-    const attempts = workouts.filter(w =>
-      w.type === "Run" && w.source === "GPS" && w.targetType === "Distance" &&
-      w.targetReached === true && Math.abs(Number(w.targetValue) - targetKm) < 0.005
-    );
-    const valid = attempts.filter(w => Number.isFinite(Number(w.duration)) && Number(w.duration) > 0);
-    const times = valid.map(w => Number(w.duration));
-    if (!times.length) return { fastest: 0, slowest: 0, average: 0, fastDate: "No attempts yet", slowDate: "No attempts yet", count: 0 };
-    const fastest = Math.min(...times), slowest = Math.max(...times);
-    return {
-      fastest, slowest, average: Math.round(times.reduce((a, b) => a + b, 0) / times.length),
-      fastDate: valid.find(w => Number(w.duration) === fastest)?.date || "",
-      slowDate: valid.find(w => Number(w.duration) === slowest)?.date || "",
-      count: valid.length
-    };
-  }, [workouts, historyTarget]);
+  const stats = useMemo(() => calculateTargetStats(workouts, Number(historyTarget)), [workouts, historyTarget]);
 
   const selectedWorkoutsForDate = workouts.filter(w => w.date === selectedDate);
   const dashboardStats = useMemo(() => {
@@ -216,6 +218,28 @@ function App() {
     }
   }, [targetTypeChoice, distanceInputVal, distanceUnit, timeMinutesVal]);
 
+  useEffect(() => {
+    const onNativeLocation = (event) => {
+      const { lat, lng, accuracy, timestamp } = event.detail || {};
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      setCurrentLocation({ lat, lng, accuracy });
+      setGpsAccuracy(Math.round(accuracy || 0));
+      setGpsStatus(accuracy > 50 ? "GPS Signal Weak" : "GPS Ready");
+      if (!running || paused || accuracy > 50) return;
+      const point = [lng, lat];
+      const previous = lastAcceptedPointRef.current;
+      if (!previous) { lastAcceptedPointRef.current = { point, timestamp }; setRouteCoordinates(prev => prev.length ? prev : [point]); return; }
+      const deltaKm = getDistanceFromLatLonInKm(previous.point[1], previous.point[0], lat, lng);
+      const deltaSeconds = Math.max(0.1, (timestamp - previous.timestamp) / 1000);
+      if (deltaKm < 0.002 || deltaKm > 0.1 || (deltaKm * 1000) / deltaSeconds > 12) return;
+      lastAcceptedPointRef.current = { point, timestamp };
+      setDistance(value => Number((value + deltaKm).toFixed(4)));
+      setRouteCoordinates(prev => [...prev, point]);
+    };
+    window.addEventListener("runfit-native-location", onNativeLocation);
+    return () => window.removeEventListener("runfit-native-location", onNativeLocation);
+  }, [running, paused]);
+
   // Initialize MapLibre Map
   useEffect(() => {
     if (tab === "Run" && runMode === "Active" && mapContainerRef.current && !mapRef.current) {
@@ -238,8 +262,8 @@ function App() {
             },
             layers: [{ id: 'carto-dark-layer', type: 'raster', source: 'carto-dark', minzoom: 0, maxzoom: 19 }]
           },
-          center: [77.2090, 28.6139],
-          zoom: 15
+          center: currentLocation ? [currentLocation.lng, currentLocation.lat] : [0, 0],
+          zoom: currentLocation ? 15 : 2
         });
 
         map.on('load', () => {
@@ -263,7 +287,7 @@ function App() {
     }
 
     return () => {
-      if (runMode !== "Active" && mapRef.current) {
+      if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
         markerRef.current = null;
@@ -316,9 +340,9 @@ function App() {
         setElapsed(nextElapsed);
         alarms.filter(a => a.enabled && a.type === "Time").forEach(alarm => {
           const intervalSecs = Number(alarm.intervalSeconds) || 300;
-          const last = Number(alarm.lastTriggered) || 0;
-          if (nextElapsed >= intervalSecs && Math.floor(nextElapsed / intervalSecs) > Math.floor(last / intervalSecs)) {
-            alarm.lastTriggered = Math.floor(nextElapsed / intervalSecs) * intervalSecs;
+          const triggeredAt = dueTimeThreshold(nextElapsed, intervalSecs, alarm.lastTriggered);
+          if (triggeredAt !== null) {
+            setAlarms(prev => prev.map(item => item.id === alarm.id ? { ...item, lastTriggered: triggeredAt } : item));
             triggerAlarmNotification("Time Alarm: " + alarm.label + " reached (" + fmt(nextElapsed) + ")", alarm);
           }
         });
@@ -353,22 +377,19 @@ function App() {
 
     alarms.filter(a => a.enabled && a.type === "Distance").forEach(alarm => {
       const intervalKm = Number(alarm.intervalKm) || 1.0;
-      let nextThreshold = (Number(alarm.lastTriggeredKm) || 0) + intervalKm;
-      let triggers = 0;
-      while (distance >= nextThreshold && triggers < 20) {
-        alarm.lastTriggeredKm = nextThreshold;
-        triggerAlarmNotification("Distance Alarm: " + alarm.label + " passed (" + nextThreshold.toFixed(2) + " km)", alarm);
-        nextThreshold += intervalKm;
-        triggers += 1;
-      }
+      const due = dueDistanceThresholds(distance, intervalKm, alarm.lastTriggeredKm);
+      due.forEach(nextThreshold => triggerAlarmNotification("Distance Alarm: " + alarm.label + " passed (" + nextThreshold.toFixed(2) + " km)", alarm));
+      if (due.length) setAlarms(prev => prev.map(item => item.id === alarm.id ? { ...item, lastTriggeredKm: due[due.length - 1] } : item));
     });
 
     if (activeRunType === "Target" && !targetReached) {
       if (activeTargetDetails.type === "Distance" && distance >= activeTargetDetails.value) {
         setTargetReached(true);
+        setTargetReachedDuration(elapsed);
         triggerAlarmNotification(`Target Reached! ${activeTargetDetails.label} completed successfully!`, { speech: true, vibration: true });
       } else if (activeTargetDetails.type === "Time" && (elapsed / 60) >= activeTargetDetails.value) {
         setTargetReached(true);
+        setTargetReachedDuration(Math.round(activeTargetDetails.value * 60));
         triggerAlarmNotification(`Target Reached! Time goal of ${activeTargetDetails.label} completed!`, { speech: true, vibration: true });
       }
     }
@@ -385,7 +406,8 @@ function App() {
     if (alarmSettings.vibration && 'vibrate' in navigator) {
       try { navigator.vibrate([200, 100, 200]); } catch (e) {}
     }
-    setTimeout(() => setAlertMessage(""), 5000);
+    window.clearTimeout(triggerAlarmNotification.timeoutId);
+    triggerAlarmNotification.timeoutId = window.setTimeout(() => setAlertMessage(""), 5000);
   };
 
   // SINGLE CONNECT GPS BUTTON HANDLER (Handles permission, recovery, location services check, and GPS provider start)
@@ -423,6 +445,12 @@ function App() {
 
   // Start/restart only the location watcher. Resume never resets workout state.
   const startGpsWatch = () => {
+    if (window.RunFitNative?.startTracking) {
+      const started = window.RunFitNative.startTracking();
+      if (!started) { setGpsStatus("Permission Denied"); setAlertMessage("Allow precise location permission to start native GPS tracking."); return false; }
+      setGpsStatus("Waiting for GPS Fix");
+      return true;
+    }
     if (!navigator.geolocation) {
       setGpsStatus("Location Services Disabled");
       setAlertMessage("GPS is unavailable in this browser. Use a secure HTTPS page.");
@@ -470,7 +498,7 @@ function App() {
   };
 
   const startNormalRun = (mode = "Normal") => {
-    if (!navigator.geolocation) {
+    if (!window.RunFitNative?.startTracking && !navigator.geolocation) {
       setGpsStatus("Location Services Disabled");
       setAlertMessage("GPS is unavailable in this browser.");
       return;
@@ -487,6 +515,8 @@ function App() {
     lastAcceptedPointRef.current = null;
     setSplits([]);
     setTargetReached(false);
+    setTargetReachedDuration(null);
+    setAlarms(prev => resetAlarmProgress(prev));
     if (!startGpsWatch()) setRunning(false);
   };
 
@@ -510,6 +540,7 @@ function App() {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    window.RunFitNative?.stopTracking?.();
     lastAcceptedPointRef.current = null;
   };
 
@@ -526,6 +557,7 @@ function App() {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    window.RunFitNative?.stopTracking?.();
     if (elapsedStartedAtRef.current !== null) {
       elapsedBaseRef.current += Math.floor((Date.now() - elapsedStartedAtRef.current) / 1000);
       elapsedStartedAtRef.current = null;
@@ -557,7 +589,8 @@ function App() {
       targetType: isTargetRun ? activeTargetDetails.type : null,
       targetValue: isTargetRun ? activeTargetDetails.value : null,
       targetLabel: isTargetRun ? activeTargetDetails.label : null,
-      targetReached: isTargetRun && targetReached
+      targetReached: isTargetRun && targetReached,
+      targetReachedDuration: isTargetRun && targetReached ? targetReachedDuration : null
     };
     setWorkouts(prev => [newWorkout, ...prev]);
     setSelectedDate(newWorkout.date);
@@ -600,10 +633,14 @@ function App() {
   };
 
   // Calendar manual activity handlers
-  const openAddModalForDate = (dateStr) => {
+  const openAddModalForDate = (dateStr, type = "Run", bodyPart = "Chest") => {
     setSelectedDate(dateStr);
     setEditingActivityId(null);
-    setActivityTypeChoice("Run");
+    setActivityTypeChoice(type);
+    setGymBodyPart(bodyPart);
+    setGymSessionTitle(bodyPart + " Workout");
+    setGymDurationMins("45");
+    setGymExercises([{ name: "", sets: [{ reps: 10, weight: 0 }] }]);
     setManualDist("3.0");
     setManualDurationMins("18");
     setManualNote("Manual road run");
@@ -674,15 +711,20 @@ function App() {
         return;
       }
       const durSecs = durationMins * 60;
+      const cleanedExercises = gymExercises.map(ex => ({ name: String(ex.name || "").trim(), sets: (ex.sets || []).map(set => ({ reps: Number(set.reps), weight: Number(set.weight) })) }));
+      if (!validateGymSession(gymSessionTitle, cleanedExercises, durationMins)) {
+        setAlertMessage("Enter a session title, exercise names, positive reps and valid weights.");
+        return;
+      }
       const gymItem = {
-        id: editingActivityId || ("gym_" + Date.now()),
+        id: editingActivityId || ("gym_" + (globalThis.crypto?.randomUUID?.() || Date.now())),
         date: selectedDate,
         type: "Gym",
         title: gymSessionTitle,
         bodyPart: gymBodyPart,
         duration: durSecs,
         note: `${gymBodyPart} session with ${gymExercises.length} exercises`,
-        exercises: gymExercises
+        exercises: cleanedExercises
       };
       if (editingActivityId) {
         setWorkouts(prev => prev.map(w => w.id === editingActivityId ? gymItem : w));
@@ -711,7 +753,8 @@ function App() {
         </button>
       ))}
       <div className="side-bottom">
-        <div className="sync-dot"/> GPS: {gpsStatus} <small>Single CONNECT GPS Action</small>
+        <div className="sync-dot"/> GPS: {gpsStatus} <small>Native GPS when installed on Android</small>
+        {window.RunFitNative?.chooseStorageFolder && <button className="secondary" style={{ marginTop: "10px", width: "100%", fontSize: "10px", padding: "8px" }} onClick={() => window.RunFitNative.chooseStorageFolder()}>{window.RunFitNative.hasStorageFolder() ? "Change backup folder" : "Choose persistent backup folder"}</button>}
       </div>
     </aside>
 
@@ -1079,13 +1122,13 @@ function App() {
             <div className="eyebrow">STRENGTH & CONDITIONING</div>
             <h2>Build strength.<br/>Track every rep.</h2>
             <p>Plan muscle groups, record sets and reps, and store in your calendar.</p>
-            <button className="primary" onClick={() => openAddModalForDate(dateKey(today))}><Plus size={16}/> Log Gym Session for Today</button>
+            <button className="primary" onClick={() => openAddModalForDate(dateKey(today), "Gym", gymPart)}><Plus size={16}/> Log Gym Session for Today</button>
           </div>
           <Dumbbell size={92}/>
         </div>
         <div className="muscle-grid">
           {muscleGroups.map((part, i) => (
-            <button key={part} className="muscle-card" onClick={() => { setGymBodyPart(part); openAddModalForDate(dateKey(new Date())); }}>
+            <button key={part} className="muscle-card" onClick={() => openAddModalForDate(dateKey(new Date()), "Gym", part)}>
               <span>{muscleIcons[i]}</span>
               <b>{part}</b>
               <small>Plan session + exercises</small>
